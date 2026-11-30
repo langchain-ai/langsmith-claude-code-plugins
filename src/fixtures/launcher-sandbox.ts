@@ -60,7 +60,7 @@ export function environment(dir: string, extra: Record<string, string> = {}) {
     PATH: `${join(dir, "machine")}:${process.env.PATH ?? ""}`,
     TAR_LOG: join(dir, "tar.log"),
     CODESIGN_LOG: join(dir, "codesign.log"),
-    FAKE_BUILD_VERSION: version,
+    BUILD_LOG: join(dir, "build.log"),
     // The suite's loader rejects stand-ins named like versioned builds.
     NODE_OPTIONS: "",
     ...extra,
@@ -105,6 +105,10 @@ export const installed = (dir: string) => join(dir, "binary", build);
 export const unpacks = (dir: string) =>
   existsSync(join(dir, "tar.log"))
     ? readFileSync(join(dir, "tar.log"), "utf8").trim().split("\n")
+    : [];
+export const buildRuns = (dir: string) =>
+  existsSync(join(dir, "build.log"))
+    ? readFileSync(join(dir, "build.log"), "utf8").trim().split("\n")
     : [];
 export const partials = (dir: string) =>
   readdirSync(join(dir, "binary")).filter((name) => name.includes(".partial."));

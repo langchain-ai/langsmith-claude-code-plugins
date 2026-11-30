@@ -7,6 +7,7 @@ APPLE_TEAM_ID="H253X88X9F"
 RETRY_REFUSED_BUILD_AFTER_MINUTES="360"
 ABANDON_UNPACK_AFTER_MINUTES="10"
 WAIT_FOR_OTHER_UNPACK_SECONDS="5"
+UNSTARTED_CODES="126 127"
 PLUGIN="tracing"
 NODE_ENTRY="bundle/dispatch.js"
 
@@ -27,7 +28,7 @@ warn() {
 }
 
 build_is_ready() {
-  [ -n "$build" ] && [ -x "$build" ]
+  [ -n "$build" ] && [ -x "$build" ] && ! packed_is_newer
 }
 
 build_was_rejected() {
@@ -36,7 +37,11 @@ build_was_rejected() {
 
 refusal_still_stands() {
   [ -n "$(find "$build" -prune -mmin -"$RETRY_REFUSED_BUILD_AFTER_MINUTES" 2>/dev/null)" ] &&
-    [ -z "$(find -H "$packed" -prune -newer "$build" 2>/dev/null)" ]
+    ! packed_is_newer
+}
+
+packed_is_newer() {
+  [ -n "$(find -H "$packed" -prune -newer "$build" 2>/dev/null)" ]
 }
 
 mark_build_as_rejected() {
@@ -92,17 +97,13 @@ signed_by_our_team() {
   codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\"" "$1" 2>/dev/null
 }
 
-reports_this_version() {
-  [ "$("$1" --version 2>/dev/null)" = "$VERSION" ]
-}
-
 unpack_build() {
   unpacker="$(this_process_id)"
   claim_unpack "$unpacker" || return 1
   unfinished="$build.partial.$unpacker"
 
   if tar -xJOf "$packed" "$EXECUTABLE" > "$unfinished" 2>/dev/null; then
-    if chmod +x "$unfinished" && signed_by_our_team "$unfinished" && reports_this_version "$unfinished"; then
+    if chmod +x "$unfinished" && signed_by_our_team "$unfinished"; then
       mv -f "$unfinished" "$build" || :
       delete_other_versions
     else
@@ -191,6 +192,14 @@ if run_the_build "$@"; then
   exit 0
 fi
 
-warn "build did not run ($build exited $code); handing the event to node"
+case " $UNSTARTED_CODES " in
+  *" $code "*) ;;
+  *)
+    warn "$build exited $code"
+    exit 0
+    ;;
+esac
+
+warn "build did not start ($build exited $code); handing the event to node"
 mark_build_as_rejected
 hand_the_saved_event_to_node "$@"

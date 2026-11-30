@@ -19,6 +19,7 @@ import { setTimeout as after } from "node:timers/promises";
 import {
   age,
   build,
+  buildRuns,
   deadProcess,
   environment,
   EVENT,
@@ -93,20 +94,25 @@ describe("the shared launcher", { timeout: TEST_TIMEOUT_MS }, () => {
     expect(unpacks(dir)).toHaveLength(1);
   });
 
-  it("never runs a build reporting another version, until a new bundle lands behind its link", async () => {
+  it("never runs the unpacked build until it is in place", () => {
+    const dir = sandbox();
+    run(dir);
+    expect(buildRuns(dir)).toEqual(["--plugin gateway"]);
+  });
+
+  it("unpacks again when a new bundle lands behind its link", async () => {
     const dir = sandbox();
     const link = join(dir, "binary", `${executableName}.tar.xz`);
     mkdirSync(join(dir, "shared"));
     renameSync(link, join(dir, "shared", `${executableName}.tar.xz`));
     symlinkSync(`../shared/${executableName}.tar.xz`, link);
-    expect(run(dir, { FAKE_BUILD_VERSION: "0.0.1" }).stdout.trim()).toBe(
-      `node --plugin gateway ${EVENT.length} bytes`,
-    );
-    expect(runnable(dir)).toBe(false);
+    run(dir);
+    expect(await unpackFinished(dir)).toBe(true);
     age(installed(dir), 1);
     age(link, 2, lutimesSync);
     repack(dir);
     expect(run(dir).stdout.trim()).toBe(`build --plugin gateway ${EVENT.length} bytes`);
+    expect(unpacks(dir)).toHaveLength(2);
   });
 
   it("tries a refused version again after six hours", async () => {
@@ -129,18 +135,37 @@ describe("the shared launcher", { timeout: TEST_TIMEOUT_MS }, () => {
     expect(await unpackFinished(dir)).toBe(true);
   });
 
-  it("hands Node the event when the build cannot run, and stops using that build", async () => {
-    const dir = sandbox();
-    place(dir, build);
-    const result = run(dir, { FAKE_BUILD: "refuses" });
-    expect(result.status).toBe(0);
-    expect(result.stdout.trim()).toBe(`node --plugin gateway ${EVENT.length} bytes`);
-    expect(result.stderr.trim().split("\n")).toHaveLength(1);
-    expect(runnable(dir)).toBe(false);
-    run(dir);
-    await after(500);
-    expect(unpacks(dir)).toEqual([]);
-  });
+  it.each(["126", "127"])(
+    "hands Node the event when the build cannot start (exit %s), and stops using that build",
+    async (code) => {
+      const dir = sandbox();
+      place(dir, build);
+      const result = run(dir, { FAKE_BUILD_EXIT: code });
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe(`node --plugin gateway ${EVENT.length} bytes`);
+      expect(result.stderr.trim().split("\n")).toHaveLength(1);
+      expect(runnable(dir)).toBe(false);
+      run(dir);
+      await after(500);
+      expect(unpacks(dir)).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["3", "exited 3"],
+    ["killed", "exited 137"],
+  ])(
+    "keeps the turn and runs the event no further when a started build stops with %s",
+    (exit, said) => {
+      const dir = sandbox();
+      place(dir, build);
+      const result = run(dir, { FAKE_BUILD_EXIT: exit });
+      expect(result.status).toBe(0);
+      expect(result.stdout).not.toContain("node");
+      expect(result.stderr).toContain(said);
+      expect(runnable(dir)).toBe(true);
+    },
+  );
 
   it("stays on Node and unpacks nothing off a Mac", async () => {
     const dir = sandbox();
