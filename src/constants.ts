@@ -1,5 +1,6 @@
 import { COMMON_BOOLEAN_SETTINGS } from "@langchain/plugins-base/settings";
-import type { HookPlacement } from "./types.js";
+import type { PromptCommand } from "@langchain/plugins-base/plugin";
+import type { HookPlacement, TracingCommand } from "./types.js";
 
 const USER_PROMPT_TURN_NAME = "Claude Code Turn";
 const ASSISTANT_RUN_NAME = "Claude";
@@ -22,6 +23,7 @@ const OWN_PROMPT_LINE_MAX_AGE_MS = 5_000;
 const HOOK_ENTRY_TYPE = "attachment";
 const HOOK_CONTEXT_ATTACHMENT = "hook_additional_context";
 const ASYNC_HOOK_ATTACHMENT = "async_hook_response";
+const SYNTHETIC_MODEL = "<synthetic>";
 const PLUGIN_CONTEXT_SUFFIX = /-context$/;
 const HELD_TOOL_RUN_PREFIX = "held-tool-run-";
 const HELD_TOOL_RUN_MAX_AGE_MS = 6 * 60 * 60 * 1000;
@@ -111,6 +113,8 @@ const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 /** Argument that runs the background uploader instead of a hook handler. */
 const ENGINE_WORKER_ARG = "--engine-worker";
+const LEGACY_TRACING_ENV = "CC_LANGSMITH_LEGACY_TRACING";
+const DEVELOPMENT_VERSION = "development";
 
 const EXECUTABLE_NAME = "langsmith-claude";
 const PLUGIN_FLAG = "--plugin";
@@ -127,7 +131,40 @@ const NOTICE_KINDS = {
   credential: "credential-problem",
 } as const;
 const NOTICE_COOLDOWN_OFF = "off";
-const MUTE_LOCKED_REPLY = "An admin locked muting on, so this conversation stays muted.";
+const MUTE_LOCKED_REPLY =
+  "An admin has enabled muting for all sessions, so this thread cannot be unmuted.";
+const TRACING_COMMAND_PREFIX = "/langsmith-tracing:";
+const TRACING_COMMAND_ENTRIES = [
+  { name: "mute", takesArguments: false },
+  { name: "unmute", takesArguments: false },
+  { name: "trace", takesArguments: false },
+  { name: "setup", takesArguments: true },
+] as const;
+const TRACING_COMMANDS: readonly PromptCommand<TracingCommand>[] = TRACING_COMMAND_ENTRIES.map(
+  (entry) => ({ ...entry, text: `${TRACING_COMMAND_PREFIX}${entry.name}` }),
+);
+const THREAD_MODE_REPLIES = {
+  metadata: {
+    verb: "mute",
+    saved:
+      "Thread tracing muted (metadata-only). Preference saved for the next turn; the current turn is unchanged.",
+  },
+  full: {
+    verb: "unmute",
+    saved:
+      "Thread tracing unmuted (full content). Preference saved for the next turn; the current turn is unchanged.",
+  },
+} as const;
+const MASTER_DISABLED_NOTE =
+  " Tracing is disabled. Changes will not take effect until it's configured with /langsmith-tracing:setup.";
+const NO_CREDENTIALS_NOTE =
+  " No tracing credentials are configured, so this session won't be traced.";
+const MUTE_FAILED = "Could not {verb} thread tracing: {error}. Tracing may still be enabled.";
+const TRACE_FAILED =
+  "Could not run the trace command. Session ID: {sessionId}. No tracing settings were changed.";
+const HARNESS_DIRECTORY = ".claude";
+const TURN_START_FAILED = "Could not start the turn: {error}";
+const RESPONSE_WRITE_FAILED = "Could not write the UserPromptSubmit response: {error}";
 
 const BOOLEAN_SETTINGS = {
   enabled: { env: "TRACE_TO_LANGSMITH", ...COMMON_BOOLEAN_SETTINGS.enabled },
@@ -154,9 +191,7 @@ const LOOKUP_FORBIDDEN_STATUS = 403;
 const NO_PROJECT_ACCESS_REPLY =
   "You don't have access to this project so we're unable to generate a valid link. Please follow up with a LangSmith admin to update your access.";
 
-/** Larger transcripts are streamed instead of read whole. */
 const TASK_NOTIFICATION_OPENING = "<task-notification>";
-const MAX_FULL_READ_BYTES = 50 * 1024 * 1024; // 50 MB
 
 const HARNESS_DROPPED_ELEMENT =
   /<(system-reminder|local-command-caveat|command-message|ide_opened_file|ide_selection)>[\s\S]*?<\/\1>/g;
@@ -167,6 +202,14 @@ const HARNESS_TASK_NOTIFICATION =
 const HARNESS_TASK_NOTIFICATION_KEPT = /<(summary|result)>([\s\S]*?)<\/\1>/g;
 const HARNESS_UNWRAPPED_TAG =
   /<\/?(bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr)>|<\/?pasted_content(\s[^>]*)?>/g;
+const SKILL_COMMAND_OPENING = "<command-message>";
+const SKILL_NAME_LEADING_SLASH = /^\//;
+const NON_SKILL_PROMPT_COMMAND =
+  /^(?:mcp__|(?:init|insights|security-review|statusline|team-onboarding)$)/;
+const GIT_DIR_COMMAND =
+  /^\s*git\s+-C\s+("[^"$`\\]*"|'[^']*'|[^\s"'$`\\;&|<>()*?~]+)(?![^]*(?:[;|\n]|(?<!>)&(?!>)))/;
+const SURROUNDING_QUOTES = /^["']|["']$/g;
+const GLOB_CHARACTER = /[*?[{]/;
 const SERVER_TOOL_RESULT_TYPE = /_tool_result$/;
 
 const WORKFLOW_TOOL_NAME = "Workflow";
@@ -223,6 +266,16 @@ export {
   NOTICE_KINDS,
   NOTICE_COOLDOWN_OFF,
   MUTE_LOCKED_REPLY,
+  TRACING_COMMAND_ENTRIES,
+  TRACING_COMMANDS,
+  THREAD_MODE_REPLIES,
+  MASTER_DISABLED_NOTE,
+  NO_CREDENTIALS_NOTE,
+  MUTE_FAILED,
+  TRACE_FAILED,
+  HARNESS_DIRECTORY,
+  TURN_START_FAILED,
+  RESPONSE_WRITE_FAILED,
   MAX_LOG_BYTES,
   LOOKUP_TIMEOUT_MS,
   AGENT_ADDRESS_KIND,
@@ -230,10 +283,15 @@ export {
   WORKSPACE_ID_VARIABLE,
   LOOKUP_FORBIDDEN_STATUS,
   NO_PROJECT_ACCESS_REPLY,
-  MAX_FULL_READ_BYTES,
   TASK_NOTIFICATION_OPENING,
   HARNESS_DROPPED_ELEMENT,
   HARNESS_COMMAND,
+  SKILL_COMMAND_OPENING,
+  SKILL_NAME_LEADING_SLASH,
+  NON_SKILL_PROMPT_COMMAND,
+  GIT_DIR_COMMAND,
+  SURROUNDING_QUOTES,
+  GLOB_CHARACTER,
   HARNESS_TASK_NOTIFICATION,
   HARNESS_TASK_NOTIFICATION_KEPT,
   HARNESS_UNWRAPPED_TAG,
@@ -261,6 +319,7 @@ export {
   HOOK_ENTRY_TYPE,
   HOOK_CONTEXT_ATTACHMENT,
   ASYNC_HOOK_ATTACHMENT,
+  SYNTHETIC_MODEL,
   PLUGIN_CONTEXT_SUFFIX,
   HELD_TOOL_RUN_PREFIX,
   HELD_TOOL_RUN_MAX_AGE_MS,
@@ -287,8 +346,56 @@ export {
   SESSION_MAX_AGE_MS,
   ENGINE_WORKER_ARG,
   EXECUTABLE_NAME,
+  LEGACY_TRACING_ENV,
+  DEVELOPMENT_VERSION,
   PLUGIN_FLAG,
   GATEWAY_PLUGIN,
   TRACING_PLUGIN,
   BUNDLE_USAGE,
 };
+
+export const BUILDER_STATE_VERSION = 1;
+export const MAIN_THREAD = "main";
+export const AGENT_RUN_NAME = "Agent";
+export const AGENT_NATIVE_TOOL_NAME = "Task";
+export const AGENT_TOOL_NAMES: ReadonlySet<string> = new Set(["Agent", "Task"]);
+export const ASYNC_LAUNCHED_STATUS = "async_launched";
+export const BACKGROUND_AGENT_WAIT_MS = 4 * 60 * 60 * 1000;
+export const DEFAULT_SUBAGENT_TYPE = "general-purpose";
+export const SUBAGENT_CHAIN_SUFFIX = " Subagent";
+export const NO_MESSAGE_ID = "__no_id__";
+export const NO_TOOL_RESULT = "No result";
+export const END_TURN = "end_turn";
+export const LATE_REPLY_WINDOW_MS = 10_000;
+export const HOOK_BLOCKING_ATTACHMENT = "hook_blocking_error";
+export const COMPACT_BOUNDARY_SUBTYPE = "compact_boundary";
+export const DEFAULT_COMPACT_TRIGGER = "auto";
+export const COMPACTION_RUN_NAME = (trigger: string) => `Context Compaction (${trigger})`;
+export const MODEL_HISTORY_RESULT_LIMIT_BYTES = 8 * 1024;
+export const MODEL_HISTORY_TURN_LIMIT_BYTES = 4 * 1024 * 1024;
+export const MODEL_HISTORY_STUB_ENDING =
+  " bytes left out here, the full content is on the run that made it]";
+export const MODEL_HISTORY_STUB = (bytes: number) => `[${bytes}${MODEL_HISTORY_STUB_ENDING}`;
+
+export const USER_INTERRUPT_ERROR = "User interrupt";
+export const TOOL_INTERRUPTED_ERROR = "Interrupted";
+export const SESSION_ENDED_ERROR = "Session ended before turn completed";
+
+export const SUBAGENTS_FOLDER = "subagents";
+export const SUBAGENT_FILE = /^agent-(.+)\.jsonl$/;
+export const SUBAGENT_META_FILE = /^agent-(.+)\.meta\.json$/;
+export const TRANSCRIPT_EXTENSION = ".jsonl";
+export const TRACING_MODE_STRICTNESS = ["full", "metadata", "off"];
+
+export const HOOK_EVENTS = {
+  userPromptSubmit: "UserPromptSubmit",
+  preToolUse: "PreToolUse",
+  stop: "Stop",
+  stopFailure: "StopFailure",
+  subagentStop: "SubagentStop",
+  preCompact: "PreCompact",
+  sessionEnd: "SessionEnd",
+} as const;
+
+export const CLAUDE_PROJECTS_PATH = [".claude", "projects"];
+export const TRANSCRIPT_HEAD_BYTES = 65_536;

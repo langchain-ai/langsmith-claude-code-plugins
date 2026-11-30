@@ -20,6 +20,7 @@ import {
 } from "@langchain/plugins-base/metadata";
 import {
   BOOLEAN_SETTINGS,
+  HARNESS_DIRECTORY,
   NO_PINNED_KEYS,
   NOTICE_COOLDOWN_OFF,
   PINNED_REPOSITORY_KEYS,
@@ -67,6 +68,13 @@ export function pinnedRepositoryKeys(
   metadata: Record<string, unknown> | undefined,
 ): ReadonlySet<string> {
   return (metadata as MetadataWithPins | undefined)?.[PINNED_REPOSITORY_KEYS] ?? NO_PINNED_KEYS;
+}
+
+export function withPinnedRepositoryKeys(
+  metadata: Record<string, unknown> | undefined,
+  keys: readonly string[] = [],
+): Record<string, unknown> {
+  return Object.defineProperty({ ...metadata }, PINNED_REPOSITORY_KEYS, { value: new Set(keys) });
 }
 
 /** Preserve Claude environment boolean parsing; the shared helper receives parsed values. */
@@ -176,7 +184,7 @@ export function loadConfig(options?: { cwd?: string }): Config {
     }
   }
 
-  const files = readCommonConfigFiles({ cwd, home: homeDir, harnessDirectory: ".claude" });
+  const files = readCommonConfigFiles({ cwd, home: homeDir, harnessDirectory: HARNESS_DIRECTORY });
   const common = mergeCommonConfig(
     {
       harness: files.harness.common,

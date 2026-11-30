@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -111,38 +111,25 @@ describe("readTranscript", () => {
     expect(lastLine).toBe(1);
   });
 
-  it.each([
-    ["read whole", Number.MAX_SAFE_INTEGER],
-    ["streamed", 0],
-  ])(
-    "when %s, keeps a closing turn's late lines but stops at the next prompt after the cut, even across a split character",
-    async (_, fullReadBytes) => {
-      vi.resetModules();
-      vi.doMock("./constants.js", async (original) => ({
-        ...(await original<typeof import("./constants.js")>()),
-        MAX_FULL_READ_BYTES: fullReadBytes,
-      }));
-      const { readTranscript: read } = await import("./transcript.js");
-      const first = [0, 1, 2]
-        .map((pad) => makeUser("x".repeat(pad) + "\u4e2d".repeat(800_000)))
-        .find((line) => (Buffer.from(JSON.stringify(line))[2 * 1024 * 1024] & 0xc0) === 0x80)!;
-      const path = writeJsonl("cut.jsonl", [
-        first,
-        makeAssistant("msg_1", "a"),
-        makeAssistant("msg_2", "late", { ts: T1 }),
-        makeUser("Next", T1),
-        makeAssistant("msg_3", "c", { ts: T1 }),
-      ]);
+  it("keeps a closing turn's late lines but stops at the next prompt after the cut, even across a split character", () => {
+    const first = [0, 1, 2]
+      .map((pad) => makeUser("x".repeat(pad) + "\u4e2d".repeat(800_000)))
+      .find((line) => (Buffer.from(JSON.stringify(line))[2 * 1024 * 1024] & 0xc0) === 0x80)!;
+    const path = writeJsonl("cut.jsonl", [
+      first,
+      makeAssistant("msg_1", "a"),
+      makeAssistant("msg_2", "late", { ts: T1 }),
+      makeUser("Next", T1),
+      makeAssistant("msg_3", "c", { ts: T1 }),
+    ]);
 
-      const { messages, lastLine } = read(path, -1, T0);
+    const { messages, lastLine } = readTranscript(path, -1, T0);
 
-      expect(messages.map((m) => m.type)).toEqual(["user", "assistant", "assistant"]);
-      expect(messages[0]).toEqual(first);
-      expect(lastLine).toBe(2);
-      expect(read(path, -1).messages).toHaveLength(5);
-      vi.doUnmock("./constants.js");
-    },
-  );
+    expect(messages.map((m) => m.type)).toEqual(["user", "assistant", "assistant"]);
+    expect(messages[0]).toEqual(first);
+    expect(lastLine).toBe(2);
+    expect(readTranscript(path, -1).messages).toHaveLength(5);
+  });
 
   it("keeps a turn's own prompt and its follow-up lines but stops at the next turn's prompt", () => {
     const own = makeUser("Own", T0, "p1");
@@ -743,6 +730,29 @@ describe("groupIntoTurns", () => {
     const turns = groupIntoTurns(messages);
     expect(turns[0].userTimestamp).toBe("2025-06-15T12:30:00.500Z");
   });
+
+  it("carries a tool result's error flag and the folder the response was written in", () => {
+    const use = { id: "t1", name: "Skill", input: { skill: "nope" } };
+    const result: ToolResultMessage = {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "t1", content: "Unknown skill", is_error: true },
+        ],
+      },
+      timestamp: T1,
+    };
+    const turns = groupIntoTurns([
+      makeUser("go"),
+      { ...makeAssistant("msg_1", "a", { toolUses: [use] }), cwd: "/work/repo" },
+      result,
+    ]);
+
+    expect(turns[0].llmCalls[0].cwd).toBe("/work/repo");
+    expect(turns[0].llmCalls[0].toolCalls[0].result?.isError).toBe(true);
+  });
+
   it("puts tool hook output on its tool and every other hook on its turn", () => {
     const lines = [
       makeAssistant("msg_0", "Earlier", { toolUses: [{ id: "t0", name: "Bash", input: {} }] }),

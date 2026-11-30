@@ -58,9 +58,8 @@ describe("the caller workflow", () => {
       "@langchain/plugins-base"
     ];
     const [, sha, label] =
-      /uses: langchain-ai\/langsmith-plugin-binary\/\S+@([0-9a-f]{40}) # (\S+)/.exec(workflow) ??
-      [];
-    const commit = /^github:langchain-ai\/langsmith-plugin-binary#([0-9a-f]{40})$/.exec(
+      /uses: langchain-ai\/langsmith-plugins-base\/\S+@([0-9a-f]{40}) # (\S+)/.exec(workflow) ?? [];
+    const commit = /^github:langchain-ai\/langsmith-plugins-base#([0-9a-f]{40})$/.exec(
       installed,
     )?.[1];
     if (commit !== undefined) {
@@ -178,9 +177,10 @@ describe("separate marketplace packages", () => {
         expect(expanded).toBe(`/langsmith-gateway:${name} ${args.join(" ")}`);
         expect(parseGatewayCommand(expanded)).toEqual({ command: name, args });
       }
-      expect(existsSync(join(root, "plugins/langsmith-tracing/commands", `${name}.md`))).toBe(
-        false,
-      );
+      const tracingCommand = join(root, "plugins/langsmith-tracing/commands", `${name}.md`);
+      if (existsSync(tracingCommand)) {
+        expect(readFileSync(tracingCommand, "utf8")).not.toContain("/langsmith-gateway:");
+      }
     }
   });
 
@@ -428,9 +428,10 @@ require("node:module").syncBuiltinESMExports();
           reason: expect.stringContaining("configured to use the local gateway proxy"),
         });
       }
-      const probes = ["health", "health", "health", "credential"].map(
-        (p) => `GET /_langsmith/${p}`,
-      );
+      const probes = ["health", "health", "health", "credential"].flatMap((p) => [
+        "GET /_langsmith/proof",
+        `GET /_langsmith/${p}`,
+      ]);
       expect(controls).toEqual([...probes, ...probes]);
       expect(token).not.toHaveBeenCalled();
       expect(json(settings).env.ANTHROPIC_CUSTOM_HEADERS).toBe(

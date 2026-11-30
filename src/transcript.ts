@@ -3,7 +3,7 @@
  * messages into Turns (user prompt → LLM calls → tool results).
  */
 
-import { readFileSync, statSync, fstatSync, openSync, readSync, closeSync } from "node:fs";
+import { existsSync, statSync, fstatSync, openSync, readSync, closeSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import type { HookOutput } from "@langchain/plugins-base/tracing";
 import {
@@ -11,7 +11,6 @@ import {
   HOOK_CONTEXT_ATTACHMENT,
   HOOK_ENTRY_TYPE,
   HOOK_PLACEMENTS,
-  MAX_FULL_READ_BYTES,
   PLUGIN_CONTEXT_SUFFIX,
   SESSION_START_HOOK,
   TASK_NOTIFICATION_OPENING,
@@ -115,35 +114,9 @@ export function readTranscript(
     needle && !anchorFound
       ? readTranscript(filePath, afterLine, cutAt, turn, { last_line_at: anchor.last_line_at })
       : { ...read, anchor: lastAnchor, promptId };
-  let size: number;
-  try {
-    size = statSync(filePath).size;
-  } catch {
-    return { messages: [], lastLine: afterLine, laterPrompt, anchor };
-  }
+  if (!existsSync(filePath)) return { messages: [], lastLine: afterLine, laterPrompt, anchor };
 
-  // For small-to-moderate files, read the whole thing (simple, fast).
-  if (size <= MAX_FULL_READ_BYTES) {
-    const raw = readFileSync(filePath, "utf-8");
-
-    const messages: TranscriptMessage[] = [];
-    let lastLine = afterLine;
-    let i = -1;
-    const rows = raw.split("\n");
-
-    for (const [row, line] of rows.entries()) {
-      if (line.trim() === "") continue;
-      i++;
-      const read = alreadyRead(i, line);
-      if (!read && endsBeforeCut(line, row === rows.length - 1)) break;
-      lastLine = i;
-      if (read) continue;
-      consume(messages, line);
-    }
-    return finish({ messages, lastLine, laterPrompt });
-  }
-
-  // Large file: stream through in chunks to avoid loading everything at once.
+  // Stream through in chunks to avoid loading everything at once.
   // We still need accurate line indices, but we only parse lines after afterLine.
   const fd = openSync(filePath, "r");
   try {
@@ -209,14 +182,7 @@ export function getTranscriptEndLine(filePath: string): number {
     const size = statSync(filePath).size;
     if (size === 0) return -1;
 
-    // Small files: simple read.
-    if (size <= MAX_FULL_READ_BYTES) {
-      const raw = readFileSync(filePath, "utf-8");
-      const lines = raw.split("\n").filter((l) => l.trim() !== "");
-      return lines.length > 0 ? lines.length - 1 : -1;
-    }
-
-    // Large files: count non-empty lines by streaming chunks.
+    // Count non-empty lines by streaming chunks.
     const fd = openSync(filePath, "r");
     try {
       const chunkSize = 1024 * 1024; // 1 MB
@@ -334,7 +300,7 @@ export function isToolResult(msg: TranscriptMessage): msg is ToolResultMessage {
   return msg.message.content.some((b: { type: string }) => b.type === "tool_result");
 }
 
-function transcriptHooks({ attachment }: HookEntry): HookOutput[] {
+export function transcriptHooks({ attachment }: HookEntry): HookOutput[] {
   const late =
     attachment?.type === ASYNC_HOOK_ATTACHMENT
       ? attachment.response?.hookSpecificOutput?.additionalContext
@@ -367,7 +333,7 @@ export function hookPlacement(name: string): HookPlacement {
   return HOOK_PLACEMENTS.get(name) ?? TURN_INPUT_HOOK;
 }
 
-const hookToolUseId = (entry: HookEntry) =>
+export const hookToolUseId = (entry: HookEntry) =>
   entry.attachment?.toolUseID?.replace(PLUGIN_CONTEXT_SUFFIX, "");
 
 export function windowHooks(messages: TranscriptMessage[], toolUseId?: string): HookOutput[] {
@@ -406,6 +372,7 @@ function mergeAssistantChunks(chunks: AssistantMessage[]): {
   model: string;
   usage: Usage;
   effort?: string;
+  cwd?: string;
   startTime: string;
   endTime: string;
 } {
@@ -425,13 +392,14 @@ function mergeAssistantChunks(chunks: AssistantMessage[]): {
     model: stripModelDateSuffix(first.message.model),
     usage: last.message.usage, // SSE usage is cumulative; last chunk has final totals.
     effort: chunks.find((c) => c.effort)?.effort, // Only some chunks carry effort; take the first.
+    cwd: first.cwd,
     startTime: first.timestamp,
     endTime: last.timestamp,
   };
 }
 
 /** Merge adjacent text blocks into one (e.g. streaming token fragments). */
-function mergeAdjacentTextBlocks(blocks: ContentBlock[]): ContentBlock[] {
+export function mergeAdjacentTextBlocks(blocks: ContentBlock[]): ContentBlock[] {
   const result: ContentBlock[] = [];
   let textBuffer: string | null = null;
 
@@ -458,7 +426,9 @@ function mergeAdjacentTextBlocks(blocks: ContentBlock[]): ContentBlock[] {
 function findToolResult(
   toolUseId: string,
   toolResults: ToolResultMessage[],
-): { content: ToolResultContent; timestamp: string; agentId?: string } | undefined {
+):
+  | { content: ToolResultContent; timestamp: string; isError?: boolean; agentId?: string }
+  | undefined {
   for (const msg of toolResults) {
     for (const block of msg.message.content) {
       if (block.type === "tool_result" && block.tool_use_id === toolUseId) {
@@ -470,6 +440,7 @@ function findToolResult(
         return {
           content,
           timestamp: msg.timestamp,
+          isError: block.is_error,
           agentId: msg.toolUseResult?.agentId,
         };
       }
@@ -544,7 +515,9 @@ function groupTurns(messages: TranscriptMessage[], keepUnanswered: boolean): Tur
         const result = findToolResult(tu.id, toolResults);
         return {
           tool_use: tu,
-          result: result ? { content: result.content, timestamp: result.timestamp } : undefined,
+          result: result
+            ? { content: result.content, timestamp: result.timestamp, isError: result.isError }
+            : undefined,
           agentId: result?.agentId,
           hooks: hooksByTool.get(tu.id),
         };
@@ -555,6 +528,7 @@ function groupTurns(messages: TranscriptMessage[], keepUnanswered: boolean): Tur
         model: merged.model,
         usage: merged.usage,
         effort: merged.effort,
+        cwd: merged.cwd,
         startTime: merged.startTime,
         endTime: merged.endTime,
         toolCalls,

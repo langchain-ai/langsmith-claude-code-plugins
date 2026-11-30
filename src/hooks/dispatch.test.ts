@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { HOOK_EVENT_NAMES, PLUGIN_FLAG, TRACING_PLUGIN } from "../constants.js";
+import { HOOK_EVENT_NAMES, LEGACY_TRACING_ENV, PLUGIN_FLAG, TRACING_PLUGIN } from "../constants.js";
 import cursorHooks from "../fixtures/cursor-hooks.json" with { type: "json" };
 import { noManagedConfigEnv } from "../fixtures/no-managed-config-env.js";
+import { tracerPaths } from "@langchain/plugins-base/tracer";
 
 const root = new URL("../../", import.meta.url);
 const bundle = fileURLToPath(new URL("plugins/langsmith-tracing/bundle/dispatch.js", root));
@@ -156,8 +157,8 @@ describe("bundle/dispatch.js", () => {
     const result = dispatch([event], "/langsmith-tracing:trace");
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
-    const decision = result.stdout === "" ? undefined : JSON.parse(result.stdout).decision;
-    expect(decision).toBe(event === "UserPromptSubmit" ? "block" : undefined);
+    const reply = result.stdout === "" ? undefined : JSON.parse(result.stdout).hookSpecificOutput;
+    expect(reply?.hookEventName).toBe(event === "UserPromptSubmit" ? event : undefined);
   });
 
   it("logs and still exits 0 when a handler cannot read its input", () => {
@@ -198,6 +199,21 @@ describe("bundle/dispatch.js", () => {
     expect(result.stdout).toContain("--help, -h");
     expect(result.stdout).toContain("--version, -v");
     expect(existsSync(logDir())).toBe(false);
+  });
+
+  it.each([
+    ["the new worker", "false", true],
+    ["the old path", "true", false],
+  ])("traces through %s when the emergency switch is %s", (_path, legacy, writesNote) => {
+    const tracing = {
+      TRACE_TO_LANGSMITH: "true",
+      CC_LANGSMITH_API_KEY: "test-key",
+      LANGSMITH_ENDPOINT: "http://127.0.0.1:1",
+      [LEGACY_TRACING_ENV]: legacy,
+    };
+    const result = dispatchPayload("PostToolUse", claudePayload("PostToolUse"), tracing);
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(tracerPaths(home).notes)).toBe(writesNote);
   });
 
   it("names every hook event and flag it accepts in the usage", () => {

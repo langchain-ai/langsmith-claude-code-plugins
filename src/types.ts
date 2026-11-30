@@ -9,11 +9,16 @@ import type {
   CodingAgentMetadataOptions,
 } from "@langchain/plugins-base/metadata";
 import type { UploadLogin } from "@langchain/plugins-base/auth";
-import type { PluginSession } from "@langchain/plugins-base/plugin";
+import type { PluginSession, PromptCommandResponse } from "@langchain/plugins-base/plugin";
 import type { LifecycleCaptureInput } from "@langchain/plugins-base/tracing/lifecycle";
 import type { RecordedRun, TurnRecord } from "@langchain/plugins-base/tracing/settlement";
 import type { HookOutput } from "@langchain/plugins-base/tracing";
-import type { BOOLEAN_SETTINGS, HOOK_EVENT_NAMES, PINNED_REPOSITORY_KEYS } from "./constants.js";
+import type {
+  BOOLEAN_SETTINGS,
+  HOOK_EVENT_NAMES,
+  PINNED_REPOSITORY_KEYS,
+  TRACING_COMMAND_ENTRIES,
+} from "./constants.js";
 
 export type TracingMode = "full" | "metadata";
 
@@ -85,6 +90,7 @@ export interface ToolResultBlock {
   type: "tool_result";
   tool_use_id: string;
   content: ToolResultContent;
+  is_error?: boolean;
 }
 
 /** Text, or blocks such as images and documents a tool returned. */
@@ -173,6 +179,7 @@ export interface AssistantMessage {
   uuid?: string;
   promptId?: string;
   effort?: string;
+  cwd?: string;
 }
 
 export interface HookEntry {
@@ -199,6 +206,7 @@ export interface ToolCall {
   result?: {
     content: ToolResultContent;
     timestamp: string;
+    isError?: boolean;
   };
   /** If this was a Task tool, the agent ID for subagent tracing. */
   agentId?: string;
@@ -219,6 +227,7 @@ export interface LLMCall {
   endTime: string;
   /** Reasoning effort the call ran at, when the transcript records one. */
   effort?: string;
+  cwd?: string;
   /** Tool calls made in this response. */
   toolCalls: ToolCall[];
   /** User-side messages that reached the model after the previous call, such as a skill body. */
@@ -658,6 +667,19 @@ export interface UserPromptSubmitHookInput {
   agent_type?: string;
 }
 
+export type TurnStarter = (
+  input: UserPromptSubmitHookInput,
+  output: PromptCommandResponse,
+  currentTurnMode: TracingMode | undefined,
+) => Promise<void>;
+
+export type TracingCommand = (typeof TRACING_COMMAND_ENTRIES)[number]["name"];
+
+export interface UploadNotices {
+  loginNotice?: string;
+  credentialNotice?: string;
+}
+
 export interface Config {
   /** Resolved from env, then project config, then user config. */
   enabled: boolean;
@@ -737,4 +759,17 @@ export interface LegacyRunMetadata {
   ls_skill_name?: string;
   ls_model_name?: string;
   usage_metadata?: Record<string, unknown>;
+}
+
+export interface TracerHookInput {
+  session_id: string;
+  cwd: string;
+  hook_event_name?: string;
+  transcript_path?: string;
+  agent_id?: string;
+  tool_use_id?: string;
+  permission_mode?: string;
+  last_assistant_message?: string;
+  error?: string;
+  error_details?: string;
 }

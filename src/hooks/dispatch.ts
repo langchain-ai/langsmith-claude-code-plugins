@@ -10,13 +10,15 @@ import { dispatchHookCommand } from "@langchain/plugins-base/plugin";
 import {
   ENGINE_WORKER_ARG,
   EXECUTABLE_NAME,
+  LEGACY_TRACING_ENV,
   PLUGIN_FLAG,
   TRACING_PLUGIN,
   USAGE_TEMPLATE,
 } from "../constants.js";
-import { LS_INTEGRATION_VERSION } from "../integration-version.js";
-import { error, initLogger } from "../logger.js";
 import { runEngineWorker } from "../engine-worker.js";
+import { PLUGIN_VERSION } from "../integration-version.js";
+import { error, initLogger } from "../logger.js";
+import { NOTE_HANDLERS, runTracerWorker } from "../tracer-hooks/tracer-hooks.js";
 import { HOOK_HANDLERS } from "./registry.js";
 
 const USAGE = USAGE_TEMPLATE.replaceAll(
@@ -25,13 +27,17 @@ const USAGE = USAGE_TEMPLATE.replaceAll(
 );
 
 export function runTracing(argv: string[]): Promise<void> {
+  const legacyTracing = process.env[LEGACY_TRACING_ENV] === "true";
   return dispatchHookCommand(argv, {
     usage: USAGE,
-    version: LS_INTEGRATION_VERSION ?? "development",
-    hooks: HOOK_HANDLERS,
+    version: PLUGIN_VERSION,
+    hooks: legacyTracing ? HOOK_HANDLERS : NOTE_HANDLERS,
     worker: {
       command: ENGINE_WORKER_ARG,
-      run: ([cwd, sessionId]) => runEngineWorker(cwd ?? process.cwd(), sessionId),
+      run: ([cwd, sessionId]) =>
+        legacyTracing
+          ? runEngineWorker(cwd ?? process.cwd(), sessionId)
+          : runTracerWorker(cwd ?? process.cwd()),
     },
     onHookError: (name, err) => {
       try {
