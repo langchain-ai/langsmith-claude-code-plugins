@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc && pnpm bundle",
     "build:binary": "langsmith-plugin-binary build --config langsmith-claude.binary.config.json",
-    "sign:binary": "langsmith-plugin-binary sign --config langsmith-claude.binary.config.json",
+    "sign:binary": "langsmith-plugin-binary sign",
     "bundle": "node esbuild.config.mjs",
     "dev": "tsc --watch",
     "format": "oxfmt --write",
