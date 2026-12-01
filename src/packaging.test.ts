@@ -143,6 +143,16 @@ describe("separate marketplace packages", () => {
     }
   });
 
+  it("fails with the usage when asked for a plugin it does not know", () => {
+    const result = spawnSync(
+      process.execPath,
+      [join(root, "plugins/langsmith-tracing/bundle/dispatch.js"), "--plugin", "unknown"],
+      { encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toBe("Usage: langsmith-claude --plugin gateway|tracing [arguments]\n");
+  });
+
   it("ships only argument-preserving deterministic command wrappers in the gateway", () => {
     for (const name of ["setup", "disable", "status"]) {
       const command = readFileSync(join(gatewayRoot, "commands", `${name}.md`), "utf8");

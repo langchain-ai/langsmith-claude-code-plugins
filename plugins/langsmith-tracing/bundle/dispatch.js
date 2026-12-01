@@ -33293,4 +33293,5 @@ if (flag === "--version" && plugin === void 0) {
   await runTracing(rest);
 } else {
   process.stderr.write(BUNDLE_USAGE);
+  process.exitCode = 1;
 }

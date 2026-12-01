@@ -13,4 +13,5 @@ if (flag === "--version" && plugin === undefined) {
   await runTracing(rest);
 } else {
   process.stderr.write(BUNDLE_USAGE);
+  process.exitCode = 1;
 }
