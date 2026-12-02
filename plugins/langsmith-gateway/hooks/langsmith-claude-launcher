@@ -100,6 +100,10 @@ signed_by_our_team() {
 unpack_build() {
   unpacker="$(this_process_id)"
   claim_unpack "$unpacker" || return 1
+  if build_is_ready; then
+    rm -f "$claim" || :
+    return 0
+  fi
   unfinished="$build.partial.$unpacker"
 
   if tar -xJOf "$packed" "$EXECUTABLE" > "$unfinished" 2>/dev/null; then
