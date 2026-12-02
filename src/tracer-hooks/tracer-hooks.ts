@@ -7,7 +7,9 @@ import {
   ENGINE_WORKER_ARG,
   HOOK_EVENT_NAMES,
   LS_INTEGRATION,
+  PLUGIN_FLAG,
   STOP_FLUSH_WAIT_MS,
+  TRACING_PLUGIN,
 } from "../constants.js";
 import { pinnedRepositoryKeys } from "../config.js";
 import { tracerWriter } from "../engine-writer.js";
@@ -59,7 +61,7 @@ export async function sendTracerNote(
       paths,
       version: PLUGIN_VERSION,
       startWorker: () => {
-        launch = launchDetachedWorker([ENGINE_WORKER_ARG, input.cwd], {
+        launch = launchDetachedWorker([PLUGIN_FLAG, TRACING_PLUGIN, ENGINE_WORKER_ARG, input.cwd], {
           storageRoot: paths.folder,
         }).catch((err: unknown) => warn(`Could not start the tracing worker: ${err}`));
       },

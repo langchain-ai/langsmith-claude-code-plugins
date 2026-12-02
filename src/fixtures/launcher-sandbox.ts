@@ -17,12 +17,13 @@ import { waitFor } from "./wait-for.js";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 export const gatewayPlugin = join(root, "plugins/langsmith-gateway");
+export const tracingPlugin = join(root, "plugins/langsmith-tracing");
 const launcher = join(gatewayPlugin, "hooks/langsmith-claude-launcher");
 const standIn = join(root, "src/fixtures/launcher-stand-in.cjs");
 export const { executableName } = JSON.parse(
   readFileSync(join(root, "langsmith-claude.binary.config.json"), "utf8"),
 );
-const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+export const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 export const build = `${executableName}-${version}`;
 export const EVENT = JSON.stringify({ hook_event_name: "SessionStart", session_id: "launcher" });
 export const STAND_IN = readFileSync(standIn, "utf8");
@@ -59,7 +60,7 @@ export function environment(dir: string, extra: Record<string, string> = {}) {
     PATH: `${join(dir, "machine")}:${process.env.PATH ?? ""}`,
     TAR_LOG: join(dir, "tar.log"),
     CODESIGN_LOG: join(dir, "codesign.log"),
-    FAKE_BUILD_VERSION: version,
+    BUILD_LOG: join(dir, "build.log"),
     // The suite's loader rejects stand-ins named like versioned builds.
     NODE_OPTIONS: "",
     ...extra,
@@ -104,6 +105,10 @@ export const installed = (dir: string) => join(dir, "binary", build);
 export const unpacks = (dir: string) =>
   existsSync(join(dir, "tar.log"))
     ? readFileSync(join(dir, "tar.log"), "utf8").trim().split("\n")
+    : [];
+export const buildRuns = (dir: string) =>
+  existsSync(join(dir, "build.log"))
+    ? readFileSync(join(dir, "build.log"), "utf8").trim().split("\n")
     : [];
 export const partials = (dir: string) =>
   readdirSync(join(dir, "binary")).filter((name) => name.includes(".partial."));

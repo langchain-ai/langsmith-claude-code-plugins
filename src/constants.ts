@@ -116,9 +116,11 @@ const ENGINE_WORKER_ARG = "--engine-worker";
 const LEGACY_TRACING_ENV = "CC_LANGSMITH_LEGACY_TRACING";
 const DEVELOPMENT_VERSION = "development";
 
+const EXECUTABLE_NAME = "langsmith-claude";
 const PLUGIN_FLAG = "--plugin";
 const GATEWAY_PLUGIN = "gateway";
-const BUNDLE_USAGE = `Usage: langsmith-claude ${PLUGIN_FLAG} ${GATEWAY_PLUGIN} [arguments]\n`;
+const TRACING_PLUGIN = "tracing";
+const BUNDLE_USAGE = `Usage: ${EXECUTABLE_NAME} ${PLUGIN_FLAG} ${GATEWAY_PLUGIN}|${TRACING_PLUGIN} [arguments]\n`;
 
 const STATE_FILE_DEFAULT = [".claude", "state", "langsmith_state.json"];
 
@@ -343,10 +345,12 @@ export {
   GH_LOGIN_MARKER_FILE,
   SESSION_MAX_AGE_MS,
   ENGINE_WORKER_ARG,
+  EXECUTABLE_NAME,
   LEGACY_TRACING_ENV,
   DEVELOPMENT_VERSION,
   PLUGIN_FLAG,
   GATEWAY_PLUGIN,
+  TRACING_PLUGIN,
   BUNDLE_USAGE,
 };
 

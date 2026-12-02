@@ -39,9 +39,12 @@ function nodeGateway() {
 }
 
 function build() {
-  if (args[0] === "--version") return console.log(env.FAKE_BUILD_VERSION);
-  if (env.FAKE_BUILD === "refuses") process.exit(3);
+  appendFileSync(env.BUILD_LOG, `${args.join(" ")}\n`);
+  if (env.FAKE_BUILD_EXIT === "killed") process.kill(process.pid, "SIGKILL");
+  const code = Number(env.FAKE_BUILD_EXIT ?? 0);
+  if (code === 126 || code === 127) process.exit(code);
   console.log(`build ${args.join(" ")} ${readStdinBytes()} bytes`);
+  process.exit(code);
 }
 
 const standIns = { tar, codesign, uname, "gateway.js": nodeGateway };
