@@ -16,8 +16,8 @@ importers:
         version: 0.11.6
     devDependencies:
       '@langchain/plugins-base':
-        specifier: 0.7.3
-        version: 0.7.3(langsmith@0.11.6)
+        specifier: 0.7.4
+        version: 0.7.4(langsmith@0.11.6)
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
@@ -211,8 +211,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@langchain/plugins-base@0.7.3':
-    resolution: {integrity: sha512-Q4tsYrFKnC9tA2H2j6RIaef7lrGZCiH2dQNmRjlDh3/XlbVkJOr07X5L6gGqkAu4R7Z8A/pTmGLSETSDqGbQ8w==}
+  '@langchain/plugins-base@0.7.4':
+    resolution: {integrity: sha512-ZqV2nq/u4i+lw+3oND9lyKiYP3D0I/jWIeGaYpf23MaigKrGEldLRcTgROseUyd6ppMJCDKucrknQz0beYb34A==}
     engines: {node: '>=20'}
     hasBin: true
     peerDependencies:
@@ -1128,7 +1128,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@langchain/plugins-base@0.7.3(langsmith@0.11.6)':
+  '@langchain/plugins-base@0.7.4(langsmith@0.11.6)':
     dependencies:
       langsmith: 0.11.6
 
