@@ -1476,7 +1476,7 @@ var CLAUDE_PROJECTS_PATH = [".claude", "projects"];
 var TRANSCRIPT_HEAD_BYTES = 65536;
 
 // dist/src/integration-version.js
-var LS_INTEGRATION_VERSION = true ? "0.7.0" : process.env.CC_LANGSMITH_INTEGRATION_VERSION || void 0;
+var LS_INTEGRATION_VERSION = true ? "0.7.1" : process.env.CC_LANGSMITH_INTEGRATION_VERSION || void 0;
 var PLUGIN_VERSION = LS_INTEGRATION_VERSION ?? DEVELOPMENT_VERSION;
 function builtAsBinary() {
   return typeof LS_COMPILED_BINARY !== "undefined";
