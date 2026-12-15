@@ -161,6 +161,19 @@ describe("hook notes", () => {
     },
   );
 
+  it("closes a turn whose final reply has no text on the next line read after it", () => {
+    const { patches, main, send } = fakeSession();
+    send("UserPromptSubmit", {}, { time: ms(0) });
+    main(prompt("p1", 1, "go"), assistant("a1", 2, said("earlier"), "tool_use"));
+    send("Stop", {}, { time: ms(3), lastAssistantMessage: "" });
+    main(assistant("a2", 4, [{ type: "thinking", thinking: "done" }], "end_turn"));
+    main({ type: "system", subtype: "stop_hook_summary", uuid: "s1", timestamp: at(5) });
+
+    expect(patches.find((r) => r.name === "Claude Code Turn")?.outputs).toEqual({
+      messages: [{ role: "assistant", content: "earlier" }],
+    });
+  });
+
   it("keeps a turn open through a reply the API paused", () => {
     const { posts, patches, main, send } = fakeSession();
     send("UserPromptSubmit", {}, { time: ms(0) });

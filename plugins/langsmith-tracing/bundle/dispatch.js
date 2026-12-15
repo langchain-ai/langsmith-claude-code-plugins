@@ -31003,8 +31003,8 @@ var createTranscriptBuilder = (context) => {
     } else if (line.type === "user")
       readUserLine(MAIN_THREAD, line, time);
     main10().lastTime = later(main10().lastTime, time);
-    const hasReplyText = line.type === "assistant" && blocksOf(line, "text").length > 0;
-    if (hasReplyText && main10().endTurnSeen)
+    const textlessReply = line.type === "assistant" && blocksOf(line, "text").length === 0;
+    if (main10().endTurnSeen && !textlessReply)
       closeLateReply();
     closeLostLaunches(time);
   }

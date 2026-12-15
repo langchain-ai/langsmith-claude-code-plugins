@@ -849,8 +849,8 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
       readAssistant(MAIN_THREAD, line, time);
     } else if (line.type === "user") readUserLine(MAIN_THREAD, line, time);
     main().lastTime = later(main().lastTime, time);
-    const hasReplyText = line.type === "assistant" && blocksOf(line, "text").length > 0;
-    if (hasReplyText && main().endTurnSeen) closeLateReply();
+    const textlessReply = line.type === "assistant" && blocksOf(line, "text").length === 0;
+    if (main().endTurnSeen && !textlessReply) closeLateReply();
     closeLostLaunches(time);
   }
 
