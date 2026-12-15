@@ -49,6 +49,7 @@ function fakeSession(tracingMode?: TracingMode, savedState?: unknown) {
 }
 
 const ms = (second: number) => Date.parse(at(second));
+const said = (text: string) => [{ type: "text", text }];
 
 describe("hook notes", () => {
   it("keeps a muted turn's runs muted and a muted tool muted after an unmute", () => {
@@ -123,6 +124,97 @@ describe("hook notes", () => {
     expect(JSON.stringify(turns[1]?.inputs)).toContain("task-notification");
   });
 
+  it("closes a turn once when its reply is written after the next prompt hook", () => {
+    const { posts, patches, main, send } = fakeSession();
+    send("UserPromptSubmit", {}, { time: ms(0) });
+    main(prompt("p1", 1, "go"));
+    send("Stop", {}, { time: ms(2), lastAssistantMessage: "final" });
+    send("UserPromptSubmit", {}, { time: ms(5) });
+    main(assistant("a1", 3, said("final"), "end_turn"), prompt("p2", 5, "next"));
+    main(assistant("a2", 6, said("ok"), "end_turn"));
+
+    const turns = posts.filter((r) => r.name === "Claude Code Turn");
+    expect(turns).toHaveLength(2);
+    expect(patches.filter((r) => r.id === turns[0].id).map((r) => r.outputs)).toEqual([
+      { messages: [{ role: "assistant", content: "final" }] },
+    ]);
+  });
+
+  it.each(["end_turn", "max_tokens"])(
+    "closes a turn once as soon as its whole reply is read after Stop, ending in %s",
+    (stopReason) => {
+      const { posts, patches, main, send } = fakeSession();
+      const thought = [{ type: "thinking", thinking: "wrap up" }];
+      send("UserPromptSubmit", {}, { time: ms(0) });
+      main(prompt("p1", 1, "go"));
+      send("Stop", {}, { time: ms(2), lastAssistantMessage: "" });
+      main(assistant("a1", 3, thought, stopReason), {
+        ...assistant("a1", 3, said("final"), stopReason),
+        uuid: "a1-text",
+      });
+
+      const turns = posts.filter((r) => r.name === "Claude Code Turn");
+      expect(turns).toHaveLength(1);
+      expect(patches.filter((r) => r.id === turns[0].id).map((r) => r.outputs)).toEqual([
+        { messages: [{ role: "assistant", content: "final" }] },
+      ]);
+    },
+  );
+
+  it("keeps a turn open through a reply the API paused", () => {
+    const { posts, patches, main, send } = fakeSession();
+    send("UserPromptSubmit", {}, { time: ms(0) });
+    main(prompt("p1", 1, "go"));
+    send("Stop", {}, { time: ms(2), lastAssistantMessage: "final" });
+    main(assistant("a1", 3, said("searching"), "pause_turn"));
+    main(assistant("a2", 4, said("final"), "end_turn"));
+
+    const turns = posts.filter((r) => r.name === "Claude Code Turn");
+    expect(turns).toHaveLength(1);
+    expect(patches.filter((r) => r.id === turns[0].id).map((r) => r.outputs)).toEqual([
+      { messages: [{ role: "assistant", content: "final" }] },
+    ]);
+  });
+
+  it("keeps a blocked Stop's continuation in a turn still waiting for its reply", () => {
+    const { posts, patches, main, send } = fakeSession();
+    const blocked = { hookEvent: "Stop", type: "hook_blocking_error" };
+    send("UserPromptSubmit", {}, { time: ms(0) });
+    main(prompt("p1", 1, "go"));
+    send("Stop", {}, { time: ms(2), lastAssistantMessage: "" });
+    main(assistant("a1", 3, [{ type: "thinking", thinking: "done" }], "end_turn"));
+    main({ type: "attachment", uuid: "b1", timestamp: at(4), attachment: blocked });
+    main(assistant("a2", 5, said("checking"), "tool_use"), assistant("a2", 5, [toolUse("t1")]));
+    main(toolResult("r1", 6, "t1"), assistant("a3", 7, said("final"), "end_turn"));
+    send("Stop", {}, { time: ms(8), lastAssistantMessage: "final" });
+
+    const turns = posts.filter((r) => r.name === "Claude Code Turn");
+    expect(turns).toHaveLength(1);
+    expect(patches.filter((r) => r.id === turns[0].id).map((r) => r.outputs)).toEqual([
+      { messages: [{ role: "assistant", content: "final" }] },
+    ]);
+  });
+
+  it.each(["next", "<task-notification>done</task-notification>"])(
+    "closes a turn whose reply never comes without an error when the prompt %s is read",
+    (next) => {
+      const { posts, patches, main, send } = fakeSession();
+      send("UserPromptSubmit", {}, { time: ms(0) });
+      main(prompt("p1", 1, "go"), assistant("a1", 2, [toolUse("t1")]), toolResult("r1", 3, "t1"));
+      send("Stop", {}, { time: ms(4), lastAssistantMessage: "final" });
+      send("UserPromptSubmit", {}, { time: ms(10) });
+      main(prompt("p2", 10, next), assistant("a2", 11, said("ok"), "end_turn"));
+
+      const turns = posts.filter((r) => r.name === "Claude Code Turn");
+      expect(turns).toHaveLength(2);
+      expect(patches.find((r) => r.id === turns[0].id)).toMatchObject({
+        end_time: at(3),
+        outputs: { messages: [{ role: "assistant", content: "final" }] },
+      });
+      expect(patches.find((r) => r.id === turns[0].id)?.error).toBeUndefined();
+    },
+  );
+
   it("keeps a reply written after its Stop in the turn that Stop closed", () => {
     const { posts, main, send } = fakeSession();
     const said = (text: string) => [{ type: "text", text }];
@@ -163,14 +255,16 @@ describe("hook notes", () => {
     expect(turns).toHaveLength(3);
   });
 
-  it("starts a new turn for model work long after a Stop that had no reply", () => {
-    const { posts, main, send } = fakeSession();
+  it("keeps a reply written long after its Stop in the turn that Stop ended", () => {
+    const { posts, patches, main, send } = fakeSession();
     send("UserPromptSubmit", {}, { time: ms(0) });
     main(prompt("p1", 1, "first"), assistant("a1", 2, [toolUse("t1")]), toolResult("r1", 3, "t1"));
-    send("Stop");
-    main(assistant("a2", 60, [{ type: "text", text: "background work done" }], "end_turn"));
+    send("Stop", {}, { time: ms(4), lastAssistantMessage: "final" });
+    main(assistant("a2", 60, said("final"), "end_turn"));
 
-    expect(posts.filter((r) => r.name === "Claude Code Turn")).toHaveLength(2);
+    const turns = posts.filter((r) => r.name === "Claude Code Turn");
+    expect(turns).toHaveLength(1);
+    expect(patches.find((r) => r.id === turns[0].id)?.end_time).toBe(at(60));
   });
 
   it("does not start a turn for the placeholder reply Claude Code writes on resume", () => {
@@ -220,16 +314,16 @@ describe("hook notes", () => {
     expect(posts.filter((r) => r.name === "Claude Code Turn")).toHaveLength(1);
   });
 
-  it("closes a reply written after its Stop without an error when the session ends next", () => {
-    const { posts, patches, main, send } = fakeSession();
+  it("closes a turn whose reply never comes without an error when the session ends", () => {
+    const { patches, main, send } = fakeSession();
     send("UserPromptSubmit", {}, { time: ms(0) });
     main(prompt("p1", 1, "first"));
     send("Stop", {}, { lastAssistantMessage: "final" });
-    main(assistant("a1", 2, [{ type: "text", text: "final" }], "end_turn"));
     send("SessionEnd");
 
-    const turn = posts.find((r) => r.name === "Claude Code Turn")!;
-    expect(patches.filter((r) => r.id === turn.id).at(-1)?.error).toBeUndefined();
+    const turn = patches.find((r) => r.name === "Claude Code Turn");
+    expect(turn?.outputs).toEqual({ messages: [{ role: "assistant", content: "final" }] });
+    expect(turn?.error).toBeUndefined();
   });
 
   it("adds hook output to its tool, or to the turn when it names no tool, only when capture is on", () => {
@@ -239,7 +333,7 @@ describe("hook notes", () => {
       timestamp: at(second),
       attachment: { type: "hook_additional_context", hookEvent, content: [text], toolUseID },
     });
-    const traced = (captureHookOutputs: boolean) => {
+    const traced = (captureHookOutputs: boolean, captureAtStop = captureHookOutputs) => {
       const { patches, main, send, run } = fakeSession();
       send("UserPromptSubmit", {}, { time: ms(0), captureHookOutputs });
       main(prompt("p1", 1, "go"), hookLine(1, "UserPromptSubmit", "prompt note"));
@@ -249,7 +343,7 @@ describe("hook notes", () => {
       main(toolResult("r1", 3, "t1"));
       main(hookLine(3, "PostToolUse", "tool note", "t1"), hookLine(3, "PostToolUse", "turn note"));
       main(assistant("a2", 4, [{ type: "text", text: "done" }], "end_turn"));
-      send("Stop");
+      send("Stop", {}, { captureHookOutputs: captureAtStop });
       const closed = (name: string) => patches.filter((r) => r.id === run(name).id).at(-1);
       const [tool, turn] = [closed("Bash"), closed("Claude Code Turn")];
       return {
@@ -270,6 +364,8 @@ describe("hook notes", () => {
       turn: { hooks: [{ name: "PostToolUse", output: "turn note" }] },
     });
     expect(JSON.stringify(traced(false))).not.toMatch(/note/);
+    const off = traced(true, false);
+    expect(JSON.stringify([off.turnIn, off.turn])).not.toMatch(/note/);
   });
 
   it("adds session and prompt hook output written before the turn opens to that turn only", () => {
@@ -339,6 +435,7 @@ describe("hook notes", () => {
     send("PreToolUse", {}, { time: ms(2), toolUseId: "t1" });
     main(toolResult("r1", 3, "t1", "listed"));
     send("Stop");
+    main(assistant("a2", 4, said("done"), "end_turn"));
     expect(patches.filter((r) => r.id === run("Bash").id).at(-1)?.outputs).toEqual({
       output: "listed",
     });
@@ -432,7 +529,7 @@ describe("hook notes", () => {
     send("UserPromptSubmit", {}, { time: ms(4) });
     send("Stop");
     main(prompt("i1", 5, "[Request interrupted by user]", "p1"));
-    main(notice, assistant("a3", 8, text("agent finished"), "end_turn"));
+    main({ ...notice, timestamp: at(7) }, assistant("a3", 8, text("agent finished"), "end_turn"));
     send("Stop");
     expect(builder.turnOpen()).toBe(false);
 
@@ -443,9 +540,9 @@ describe("hook notes", () => {
     expect(calls.map((r) => roles(r.inputs))).toEqual([
       ["user"],
       ["user", "assistant", "tool"],
-      [],
+      ["user"],
     ]);
-    expect(turns.map((r) => r.start_time)).toEqual([at(0), at(8)]);
+    expect(turns.map((r) => r.start_time)).toEqual([at(0), at(7)]);
     expect(calls[2].parent_run_id).toBe(turns[1].id);
     const reply = { messages: [{ role: "assistant", content: "Hello world" }] };
     expect(patches.find((r) => r.name === "Claude Code Turn")?.outputs).toEqual(reply);
@@ -537,7 +634,7 @@ describe("hook notes", () => {
     );
     main(assistant("a2", 3, [{ type: "text", text: "earlier reply" }], "end_turn"));
     send("UserPromptSubmit", { tracingMode: "metadata" }, { time: ms(10) });
-    main(prompt("p2", 11, "now"), assistant("a3", 12, [{ type: "text", text: "ok" }]));
+    main(prompt("p2", 11, "now"), assistant("a3", 12, said("ok"), "end_turn"));
     send("Stop");
 
     const turns = posts.filter((r) => r.name === "Claude Code Turn");
@@ -711,6 +808,7 @@ describe("repositories", () => {
       send("PreToolUse", {}, { time: ms(n * 10 + 1), toolUseId: `t${n}` });
       main(toolResult(`r${n}`, n * 10 + 2, `t${n}`));
       if (n === 1) main(toolResult("r0", 12, "t0"));
+      main(assistant(`f${n}`, n * 10 + 3, said("done"), "end_turn"));
       beforeStop();
       send("Stop");
     };

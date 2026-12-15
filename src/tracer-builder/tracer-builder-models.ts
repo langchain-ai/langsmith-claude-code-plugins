@@ -145,8 +145,7 @@ export interface PendingPrompt {
 
 export interface LateReply {
   turn: OpenTurn;
-  stoppedAt: number;
-  messageId?: string;
+  text?: string;
 }
 
 export interface BuilderState {
