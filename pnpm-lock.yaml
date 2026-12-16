@@ -19,8 +19,8 @@ importers:
         specifier: 0.7.4
         version: 0.7.4(langsmith@0.11.6)
       '@types/node':
-        specifier: ^26.6.5
-        version: 26.6.5
+        specifier: ^26.6.12
+        version: 26.6.12
       esbuild:
         specifier: 0.28.1
         version: 0.28.1
@@ -38,10 +38,10 @@ importers:
         version: 7.0.2
       vite:
         specifier: 8.4.2
-        version: 8.4.2(@types/node@26.6.5)(esbuild@0.28.1)(tsx@4.23.15)
+        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)
       vitest:
         specifier: ^5.0.5
-        version: 5.0.5(@types/node@26.6.5)(vite@8.4.2(@types/node@26.6.5)(esbuild@0.28.1)(tsx@4.23.15))
+        version: 5.0.5(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15))
 
 packages:
 
@@ -578,8 +578,8 @@ packages:
   '@types/estree@1.0.10':
     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
 
-  '@types/node@26.6.5':
-    resolution: {integrity: sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg==}
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     resolution: {integrity: sha512-MTKKkWB7p/0E9xi1d1tHtZ5PiLkGEMIq88pK2CubZjOsLtYTLqhgIgi6zepFa+9GHZ6h05NMCkQxGKiPXMxXtQ==}
@@ -1320,7 +1320,7 @@ snapshots:
 
   '@types/estree@1.0.10': {}
 
-  '@types/node@26.6.5':
+  '@types/node@26.6.12':
     dependencies:
       undici-types: 8.9.0
 
@@ -1384,14 +1384,14 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitest/mocker@5.0.5(vite@8.4.2(@types/node@26.6.5)(esbuild@0.28.1)(tsx@4.23.15))':
+  '@vitest/mocker@5.0.5(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.0.5
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.4.2(@types/node@26.6.5)(esbuild@0.28.1)(tsx@4.23.15)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)
 
   '@vitest/spy@5.0.5': {}
 
@@ -1646,7 +1646,7 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  vite@8.4.2(@types/node@26.6.5)(esbuild@0.28.1)(tsx@4.23.15):
+  vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -1654,16 +1654,16 @@ snapshots:
       rolldown: 1.4.0
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 26.6.12
       esbuild: 0.28.1
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
       tsx: 4.23.15
 
-  vitest@5.0.5(@types/node@26.6.5)(vite@8.4.2(@types/node@26.6.5)(esbuild@0.28.1)(tsx@4.23.15)):
+  vitest@5.0.5(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.0.5(vite@8.4.2(@types/node@26.6.5)(esbuild@0.28.1)(tsx@4.23.15))
+      '@vitest/mocker': 5.0.5(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -1674,10 +1674,10 @@ snapshots:
       tinybench: 6.2.3
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
-      vite: 8.4.2(@types/node@26.6.5)(esbuild@0.28.1)(tsx@4.23.15)
+      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(tsx@4.23.15)
       why-is-node-running: 3.2.1
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 26.6.12
     transitivePeerDependencies:
       - msw
 
