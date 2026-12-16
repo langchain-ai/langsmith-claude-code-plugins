@@ -228,7 +228,7 @@ describe("hook notes", () => {
     },
   );
 
-  it("keeps a reply written after its Stop in the turn that Stop closed", () => {
+  it("keeps a reply written after its Stop in the turn waiting for it", () => {
     const { posts, main, send } = fakeSession();
     const said = (text: string) => [{ type: "text", text }];
     const thought = [{ type: "thinking", thinking: "wrap up" }];
