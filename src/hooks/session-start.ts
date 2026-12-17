@@ -1,5 +1,11 @@
 import { LOGIN_NOTICE_KIND } from "@langchain/plugins-base/auth";
-import { NOTICE_COOLDOWN_OFF, NOTICE_KINDS, SESSION_START_HOOK } from "../constants.js";
+import {
+  NOTICE_COOLDOWN_OFF,
+  NOTICE_KINDS,
+  SESSION_START_CLAUDE_CONTEXT,
+  SESSION_START_HOOK,
+  SESSION_START_NOTICE_COOLDOWN,
+} from "../constants.js";
 import { loadConfig } from "../config.js";
 import { readUploadNotices } from "../engine-writer.js";
 import type { Config, SessionStartHookInput, SessionStartNotice } from "../types.js";
@@ -16,11 +22,14 @@ export async function main(): Promise<void> {
   if (setup.noticeCooldown === NOTICE_COOLDOWN_OFF) return;
   const notice = config ? uploadNotice(config) : setupNotice(setup);
   if (notice === undefined) return;
-  await claimNotice(notice.kind, setup);
+  await claimNotice(notice.kind, { ...setup, noticeCooldown: SESSION_START_NOTICE_COOLDOWN });
   console.log(
     JSON.stringify({
       systemMessage: notice.message,
-      hookSpecificOutput: { hookEventName: SESSION_START_HOOK, additionalContext: notice.message },
+      hookSpecificOutput: {
+        hookEventName: SESSION_START_HOOK,
+        additionalContext: SESSION_START_CLAUDE_CONTEXT,
+      },
     }),
   );
 }

@@ -24523,6 +24523,8 @@ var NOTICE_KINDS = {
   credential: "credential-problem"
 };
 var NOTICE_COOLDOWN_OFF = "off";
+var SESSION_START_NOTICE_COOLDOWN = 0;
+var SESSION_START_CLAUDE_CONTEXT = "LangSmith tracing has a sign-in or credential problem, so this session may not be traced. The user has been shown a warning explaining how to fix it.";
 var MUTE_LOCKED_REPLY = "An admin has enabled muting for all sessions, so this thread cannot be unmuted.";
 var TRACING_COMMAND_PREFIX = "/langsmith-tracing:";
 var TRACING_COMMAND_ENTRIES = [
@@ -26649,6 +26651,16 @@ function sendHookNote(note, options) {
 
 // dist/src/engine-writer.js
 import { dirname as dirname18, join as join29 } from "node:path";
+
+// dist/src/utils/replicas.js
+function hasOwnApiKey(replica) {
+  return !Array.isArray(replica) && sdkSetting(replica.apiKey) !== void 0;
+}
+function hasUsableDestination(config) {
+  return !config.credentialProblem || Boolean(config.replicas?.some(hasOwnApiKey));
+}
+
+// dist/src/engine-writer.js
 function writerOptions(config) {
   const replicas = uploadReplicas(config.replicas);
   return {
@@ -26688,10 +26700,23 @@ function writerReplica(replica) {
   return cloneJson(source);
 }
 function readUploadNotices(config) {
+  const storageRoot = tracerStorageRoot(config.stateFilePath);
   const apiKey = sdkSetting(config.apiKey);
-  const loginNotice = readLoginNotice(tracerStorageRoot(config.stateFilePath), process.env, config.login || apiKey === void 0 ? void 0 : { apiKey, apiUrl: config.apiBaseUrl }, config.profile);
+  const loginNotice = readLoginNotice(storageRoot, process.env, config.login || apiKey === void 0 ? void 0 : { apiKey, apiUrl: config.apiBaseUrl }, config.profile) ?? rejectedReplicaKeysNotice(config, storageRoot);
   const credentialNotice = config.login ? refusedLoginReplicas(writerOptions(config).replicas, config.apiBaseUrl) : void 0;
   return { loginNotice, credentialNotice };
+}
+function rejectedReplicaKeysNotice(config, storageRoot) {
+  const replicas = config.replicas ?? [];
+  const keyed = replicas.filter(hasOwnApiKey).map(writerReplica);
+  const mainCredentialUploads = Boolean(config.login || sdkSetting(config.apiKey)) && keyed.length < replicas.length;
+  if (keyed.length === 0 || mainCredentialUploads)
+    return void 0;
+  const notices = keyed.map((replica) => readLoginNotice(storageRoot, process.env, {
+    apiKey: replica.apiKey,
+    apiUrl: replica.apiUrl ?? config.apiBaseUrl
+  }));
+  return notices.every((notice) => notice !== void 0) ? notices[0] : void 0;
 }
 
 // dist/src/config.js
@@ -28510,14 +28535,6 @@ async function closeAgentToolRun(options) {
   }, options.taskRunInfo.tracing ?? options.tracing, options.taskRunInfo.run_id, options.wasOpen ? "patch" : "post");
 }
 
-// dist/src/utils/replicas.js
-function hasOwnApiKey(replica) {
-  return !Array.isArray(replica) && sdkSetting(replica.apiKey) !== void 0;
-}
-function hasUsableDestination(config) {
-  return !config.credentialProblem || Boolean(config.replicas?.some(hasOwnApiKey));
-}
-
 // dist/src/utils/hook-init.js
 function initHook(cwd) {
   const config = loadConfig({ cwd });
@@ -30236,10 +30253,13 @@ async function main7() {
   const notice = config ? uploadNotice(config) : setupNotice(setup);
   if (notice === void 0)
     return;
-  await claimNotice(notice.kind, setup);
+  await claimNotice(notice.kind, { ...setup, noticeCooldown: SESSION_START_NOTICE_COOLDOWN });
   console.log(JSON.stringify({
     systemMessage: notice.message,
-    hookSpecificOutput: { hookEventName: SESSION_START_HOOK, additionalContext: notice.message }
+    hookSpecificOutput: {
+      hookEventName: SESSION_START_HOOK,
+      additionalContext: SESSION_START_CLAUDE_CONTEXT
+    }
   }));
 }
 function uploadNotice(config) {

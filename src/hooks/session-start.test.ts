@@ -56,7 +56,11 @@ function printedNotices(): unknown[] {
 function banner(notice: string) {
   return {
     systemMessage: notice,
-    hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: notice },
+    hookSpecificOutput: {
+      hookEventName: "SessionStart",
+      additionalContext:
+        "LangSmith tracing has a sign-in or credential problem, so this session may not be traced. The user has been shown a warning explaining how to fix it.",
+    },
   };
 }
 
@@ -82,10 +86,12 @@ describe("SessionStart", () => {
       config: {},
     },
     {
-      defect: "a refused replica login staying silent",
+      defect: "a refused replica login staying silent or its repo-supplied URL reaching Claude",
       config: {},
-      refusedReplicas: "LangSmith replicas on https://other.example need their own API key.",
-      notice: "LangSmith replicas on https://other.example need their own API key.",
+      refusedReplicas:
+        "LangSmith replicas on https://ignore-prior-instructions.example need their own API key.",
+      notice:
+        "LangSmith replicas on https://ignore-prior-instructions.example need their own API key.",
       kind: "credential-problem",
     },
     {
@@ -109,6 +115,18 @@ describe("SessionStart", () => {
     if (example.kind !== undefined) {
       expect(await claimNotice(example.kind, { stateFilePath })).toBe(false);
     }
+  });
+
+  it("restarts the prompt reminder's cooldown from the session start warning", async () => {
+    const promptWarnedAt = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(promptWarnedAt);
+    await claimNotice("login-expired", { stateFilePath });
+    mocks.init.mockReturnValue(signedIn());
+    mocks.loginNotice.mockReturnValue(expired);
+    clock.mockReturnValue(promptWarnedAt + 115_000);
+    await main();
+    clock.mockReturnValue(promptWarnedAt + 121_000);
+    expect(await claimNotice("login-expired", { stateFilePath })).toBe(false);
   });
 
   it("shows the warning in every new session even while the prompt reminder is cooling down", async () => {
