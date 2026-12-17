@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -145,6 +145,59 @@ describe("the shared engine adapter", () => {
 });
 
 describe("the uploader", () => {
+  it("stops queued uploads and reconstruction when the workspace turns tracing off", async () => {
+    launchesFail();
+    const uploadStarted = vi.fn();
+    const receiver = createServer((request, response) => {
+      if (request.method === "POST") uploadStarted();
+      request.resume();
+      response.writeHead(200, { "content-type": "application/json" }).end("{}");
+    });
+    await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
+    const { port } = receiver.address() as { port: number };
+    vi.stubEnv("HOME", root);
+    vi.stubEnv("USERPROFILE", root);
+    vi.stubEnv("STATE_FILE", config.stateFilePath);
+    vi.stubEnv("TRACE_TO_LANGSMITH", undefined);
+    vi.stubEnv("CC_LANGSMITH_API_KEY", config.apiKey);
+    vi.stubEnv("LANGSMITH_ENDPOINT", `http://127.0.0.1:${port}`);
+    vi.stubEnv("CC_LANGSMITH_RUNS_ENDPOINTS", "[]");
+    vi.stubEnv("LANGSMITH_RUNS_ENDPOINTS", undefined);
+    const settings = join(root, "langsmith-plugins.json");
+    try {
+      writeFileSync(settings, '{"enabled":true}');
+      const { captureRun, captureToolRun, initTracing, runEngineWorker } =
+        await import("./tracing-engine.js");
+      const { loadConfig } = await import("./config.js");
+      const queued = run(stableRunId(0, "queued"));
+      const tool = run(stableRunId(0, "needs-reconstruction"));
+      const toolRun = {
+        ...tool,
+        trace_id: queued.id,
+        parent_run_id: queued.id,
+        dotted_order: `${queued.dotted_order}.${tool.dotted_order}`,
+        metadata: { ...tool.metadata, base: { cwd: root } },
+      };
+      initTracing(loadConfig({ cwd: root }), root, "s1");
+      await expect(captureRun(queued)).resolves.toBeUndefined();
+      await expect(
+        captureToolRun(toolRun, "full", queued.id, { namedAPath: false }),
+      ).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`Saved run ${tool.id} for upload`));
+      expect((await saved()).map(({ record }) => record.runId)).toEqual([queued.id]);
+
+      const worker = runEngineWorker(root, "s1");
+      writeFileSync(settings, '{"enabled":false}');
+      await worker;
+
+      expect(uploadStarted).not.toHaveBeenCalled();
+      expect((await saved()).map(({ record }) => record.runId)).toEqual([queued.id]);
+      expect(warn).toHaveBeenCalledWith("The uploader for s1 stopped with scope-mismatch");
+    } finally {
+      receiver.close();
+    }
+  });
+
   it("warns when it gives up on a run instead of dropping it silently", async () => {
     launchesFail();
     const refusing = createServer((_, response) => response.writeHead(400).end("{}"));
