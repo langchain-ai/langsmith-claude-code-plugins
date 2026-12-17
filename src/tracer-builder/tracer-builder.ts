@@ -61,14 +61,13 @@ import {
   BUILDER_STATE_VERSION,
   COMPACT_BOUNDARY_SUBTYPE,
   COMPACTION_RUN_NAME,
+  CONTINUING_STOP_REASONS,
   DEFAULT_COMPACT_TRIGGER,
   DEFAULT_SUBAGENT_TYPE,
-  END_TURN,
   HOOK_BLOCKING_ATTACHMENT,
   HOOK_CONTEXT_ATTACHMENT,
   HOOK_ENTRY_TYPE,
   HOOK_EVENTS,
-  LATE_REPLY_WINDOW_MS,
   MAIN_THREAD,
   MODEL_HISTORY_RESULT_LIMIT_BYTES,
   MODEL_HISTORY_STUB,
@@ -323,7 +322,7 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
     if (state.currentTurn === turnId) {
       finishCall(MAIN_THREAD);
       changeHistory(main(), 0, main().messages.length);
-      turn.text = outcome.text ?? main().lastText;
+      turn.text = outcome.text || main().lastText;
       turn.run.end = later(turn.run.end, main().lastTime);
       state.currentTurn = undefined;
     }
@@ -382,7 +381,8 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
     call.content.push(...content);
     if (line.message?.usage) call.usage = line.message.usage;
     call.effort ??= line.effort;
-    if (line.message?.stop_reason === END_TURN) thread.endTurnSeen = true;
+    const stopReason = line.message?.stop_reason;
+    if (stopReason && !CONTINUING_STOP_REASONS.has(stopReason)) thread.endTurnSeen = true;
     const text = textOf(mergeAdjacentTextBlocks(call.content));
     if (text) thread.lastText = text;
     for (const use of content.filter((block) => block.type === "tool_use")) {
@@ -687,7 +687,8 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
     const thread = main();
     const pending = state.pendingPrompt;
     const promptId = state.currentTurn ? thread.promptId : pending?.promptId;
-    const hasTurn = state.currentTurn !== undefined || pending !== undefined;
+    const turnRunning = state.currentTurn !== undefined && state.lateReply === undefined;
+    const hasTurn = turnRunning || pending !== undefined;
     if (
       !hasTurn &&
       !state.pendingStart &&
@@ -700,7 +701,9 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
     const endTurnSeen = state.currentTurn ? thread.endTurnSeen : false;
     if (target?.launch) finishAgent(target.agentId!);
     const transcriptOnly = line.queueTranscriptOnly === true;
-    if (transcriptOnly || !startsNewTurn({ ...thread, promptId, endTurnSeen }, line, hasTurn)) {
+    if (
+      transcriptOnly ? hasTurn : !startsNewTurn({ ...thread, promptId, endTurnSeen }, line, hasTurn)
+    ) {
       const shown = stripContentMarkup(line.message?.content as Turn["userContent"]);
       if (!transcriptOnly && shown)
         changeHistory(thread, thread.messages.length, 0, [
@@ -712,6 +715,7 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
       }
       return;
     }
+    closeLateReply();
     if (state.currentTurn)
       stopTurn(state.currentTurn, { error: thread.endTurnSeen ? undefined : USER_INTERRUPT_ERROR });
     changeHistory(thread, 0, thread.messages.length);
@@ -788,10 +792,7 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
     const { type, hookEvent } = line.attachment ?? {};
     const continues = type === HOOK_BLOCKING_ATTACHMENT || type === HOOK_CONTEXT_ATTACHMENT;
     if (!continues || hookEvent !== HOOK_EVENTS.stop) return;
-    if (
-      state.lateReply?.messageId !== undefined &&
-      state.currentTurn === state.lateReply.turn.run.id
-    ) {
+    if (state.lateReply && state.currentTurn === state.lateReply.turn.run.id) {
       state.lateReply = undefined;
       main().endTurnSeen = false;
       return;
@@ -808,24 +809,11 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
     main().endTurnSeen = false;
   }
 
-  function reopenForLateReply(line: ClaudeLine, time: string): boolean {
+  function closeLateReply() {
     const late = state.lateReply;
-    if (late === undefined || state.pendingStart || state.pendingPrompt) return false;
-    if (Date.parse(time) - late.stoppedAt > LATE_REPLY_WINDOW_MS) return false;
-    late.messageId = line.message?.id;
-    state.turns[late.turn.run.id] ??= late.turn;
-    state.turns[late.turn.run.id].stopped = false;
-    state.currentTurn = late.turn.run.id;
-    return true;
-  }
-
-  function closeLateReply(line?: ClaudeLine) {
-    const late = state.lateReply;
-    if (late?.messageId === undefined) return;
-    if (line?.type === "assistant" && line.message?.id === late.messageId) return;
     state.lateReply = undefined;
-    if (state.currentTurn === late.turn.run.id)
-      stopTurn(late.turn.run.id, { text: late.turn.text });
+    if (late && state.currentTurn === late.turn.run.id)
+      stopTurn(late.turn.run.id, { text: late.text });
   }
 
   function withHookInputs(inputs: object, hooks: HookOutput[] | undefined) {
@@ -852,16 +840,17 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
     reopenBlockedTurn(line);
     if (line.type === HOOK_ENTRY_TYPE) collectHooks(line, true);
     else releaseHeldTools();
-    closeLateReply(line);
     if (readCompaction(line, time)) return;
     if (line.isSidechain) return;
     const awaitingReply = state.currentTurn !== undefined || !!state.pendingPrompt;
     const strayPlaceholder = !awaitingReply && line.message?.model === SYNTHETIC_MODEL;
     if (line.type === "assistant" && !strayPlaceholder) {
-      if (state.currentTurn === undefined && !reopenForLateReply(line, time)) openTurn(time);
+      if (state.currentTurn === undefined) openTurn(time);
       readAssistant(MAIN_THREAD, line, time);
     } else if (line.type === "user") readUserLine(MAIN_THREAD, line, time);
     main().lastTime = later(main().lastTime, time);
+    const textlessReply = line.type === "assistant" && blocksOf(line, "text").length === 0;
+    if (main().endTurnSeen && !textlessReply) closeLateReply();
     closeLostLaunches(time);
   }
 
@@ -907,6 +896,7 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
   function endSession() {
     flushCompaction(undefined);
     for (const agentId of Object.keys(state.threads)) closeSubagent(agentId);
+    closeLateReply();
     if (state.currentTurn) stopTurn(state.currentTurn, { error: SESSION_ENDED_ERROR });
     for (const tool of Object.values(state.tools)) {
       const time = tool.run?.end ?? state.lastTime ?? tool.run?.start ?? "";
@@ -919,9 +909,13 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
   }
 
   function receiveNote(note: HookNote) {
-    closeLateReply();
     if (note.details && "captureHookOutputs" in note.details)
       state.captureHookOutputs = (note.details as NoteDetails).captureHookOutputs === true;
+    if (!state.captureHookOutputs) {
+      state.promptHooks = undefined;
+      for (const owner of [...Object.values(state.turns), ...Object.values(state.tools)])
+        owner.hooks = undefined;
+    }
     const details = (note.details ?? {}) as NoteDetails;
     const time =
       details.time === undefined ? (state.lastTime ?? iso(Date.now())) : iso(details.time);
@@ -959,9 +953,9 @@ export const createTranscriptBuilder: CreateTranscriptBuilder = (context) => {
         clearRepoAttributionCache();
         turn.gitMetadata = originScopedMetadata(state.baseMetadata, turn.toolOrigins, state.cwd);
         state.stoppedTurn = turn;
-        const stoppedAt = Date.parse(time) - (state.hookClockOffset ?? 0);
-        state.lateReply = main().endTurnSeen ? undefined : { turn, stoppedAt };
-        stopTurn(state.currentTurn!, { text: details.lastAssistantMessage });
+        const text = details.lastAssistantMessage;
+        if (main().endTurnSeen) stopTurn(state.currentTurn!, { text });
+        else state.lateReply = { turn, text };
         return;
       }
       case HOOK_EVENTS.stopFailure: {
