@@ -384,19 +384,25 @@ const startTurn: TurnStarter = async (input, output, currentTurnMode) => {
   debug(`UserPromptSubmit hook completed in ${duration}s`);
 };
 
+export function claimNotice(
+  kind: string,
+  config: Pick<Config, "noticeCooldown" | "stateFilePath">,
+): Promise<boolean> {
+  return shouldShowNotice({
+    plugin: LS_INTEGRATION,
+    kind,
+    cooldown: config.noticeCooldown,
+    storageRoot: tracerStorageRoot(config.stateFilePath),
+  });
+}
+
 async function showNotice(
   kind: string,
   notice: string | undefined,
   config: Pick<Config, "noticeCooldown" | "stateFilePath">,
   output: PromptCommandResponse,
 ): Promise<boolean> {
-  const options = {
-    plugin: LS_INTEGRATION,
-    kind,
-    cooldown: config.noticeCooldown,
-    storageRoot: tracerStorageRoot(config.stateFilePath),
-  };
-  if (!notice || !(await shouldShowNotice(options))) return false;
+  if (!notice || !(await claimNotice(kind, config))) return false;
   output.systemMessage = notice;
   return true;
 }

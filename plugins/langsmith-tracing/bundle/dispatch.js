@@ -24493,6 +24493,7 @@ var HOOK_PLACEMENTS = /* @__PURE__ */ new Map([
   ["SessionEnd", TURN_OUTPUT_HOOK]
 ]);
 var HOOK_EVENT_NAMES = [
+  "SessionStart",
   "UserPromptSubmit",
   "PreToolUse",
   "PostToolUse",
@@ -29657,14 +29658,16 @@ var startTurn = async (input, output, currentTurnMode) => {
   const duration = ((Date.now() - hookStartTime) / 1e3).toFixed(1);
   debug(`UserPromptSubmit hook completed in ${duration}s`);
 };
-async function showNotice(kind, notice, config, output) {
-  const options = {
+function claimNotice(kind, config) {
+  return shouldShowNotice({
     plugin: LS_INTEGRATION,
     kind,
     cooldown: config.noticeCooldown,
     storageRoot: tracerStorageRoot(config.stateFilePath)
-  };
-  if (!notice || !await shouldShowNotice(options))
+  });
+}
+async function showNotice(kind, notice, config, output) {
+  if (!notice || !await claimNotice(kind, config))
     return false;
   output.systemMessage = notice;
   return true;
@@ -30221,6 +30224,42 @@ async function runEngineWorker(cwd, sessionId) {
 import { dirname as dirname26 } from "node:path";
 import { setTimeout as sleep3 } from "node:timers/promises";
 
+// dist/src/hooks/session-start.js
+async function main7() {
+  const input = await readStdin();
+  if (!isPayloadForHook(input, SESSION_START_HOOK))
+    return;
+  const config = initHook(input.cwd);
+  const setup = config ?? loadConfig({ cwd: input.cwd });
+  if (setup.noticeCooldown === NOTICE_COOLDOWN_OFF)
+    return;
+  const notice = config ? uploadNotice(config) : setupNotice(setup);
+  if (notice === void 0)
+    return;
+  await claimNotice(notice.kind, setup);
+  console.log(JSON.stringify({
+    systemMessage: notice.message,
+    hookSpecificOutput: { hookEventName: SESSION_START_HOOK, additionalContext: notice.message }
+  }));
+}
+function uploadNotice(config) {
+  const { loginNotice, credentialNotice } = readUploadNotices(config);
+  if (loginNotice)
+    return { kind: LOGIN_NOTICE_KIND, message: loginNotice };
+  if (credentialNotice)
+    return { kind: NOTICE_KINDS.credential, message: credentialNotice };
+  return void 0;
+}
+function setupNotice(setup) {
+  if (setup.managedConfigProblem) {
+    return { kind: NOTICE_KINDS.managed, message: setup.managedConfigProblem };
+  }
+  if (setup.enabled && setup.credentialProblem) {
+    return { kind: NOTICE_KINDS.credential, message: setup.credentialProblem };
+  }
+  return void 0;
+}
+
 // dist/src/tracer-builder/tracer-builder.js
 import { readFileSync as readFileSync20 } from "node:fs";
 import { basename as basename8 } from "node:path";
@@ -30369,7 +30408,7 @@ function legacyOpenTurn(session, path3) {
 var createTranscriptBuilder = (context) => {
   const { sessionId, savedState, sink, tracingMode } = context;
   const state = restoredState(savedState, tracingMode);
-  const main10 = () => state.threads[MAIN_THREAD];
+  const main11 = () => state.threads[MAIN_THREAD];
   const metadata = (options) => {
     const { runtimeVersion, baseMetadata } = state;
     const base = { ...baseMetadata, ...options.base };
@@ -30457,7 +30496,7 @@ var createTranscriptBuilder = (context) => {
     state.pendingPrompt = void 0;
     state.hookTimes = {};
     clearRepoAttributionCache();
-    const carried = main10().messages;
+    const carried = main11().messages;
     state.threads[MAIN_THREAD] = {
       ...freshThread(mode, "root"),
       parent: place,
@@ -30466,7 +30505,7 @@ var createTranscriptBuilder = (context) => {
       turnNumber,
       lastTime: startTime
     };
-    changeHistory(main10(), 0, 0, [...messages, ...carried]);
+    changeHistory(main11(), 0, 0, [...messages, ...carried]);
   }
   function stopTurn(turnId, outcome) {
     const turn = state.turns[turnId];
@@ -30474,9 +30513,9 @@ var createTranscriptBuilder = (context) => {
       return;
     if (state.currentTurn === turnId) {
       finishCall(MAIN_THREAD);
-      changeHistory(main10(), 0, main10().messages.length);
-      turn.text = outcome.text || main10().lastText;
-      turn.run.end = later(turn.run.end, main10().lastTime);
+      changeHistory(main11(), 0, main11().messages.length);
+      turn.text = outcome.text || main11().lastText;
+      turn.run.end = later(turn.run.end, main11().lastTime);
       state.currentTurn = void 0;
     }
     turn.stopped = true;
@@ -30839,7 +30878,7 @@ var createTranscriptBuilder = (context) => {
     return !sameTurn && !inserted;
   }
   function readMainHuman(line, time) {
-    const thread = main10();
+    const thread = main11();
     const pending = state.pendingPrompt;
     const promptId = state.currentTurn ? thread.promptId : pending?.promptId;
     const turnRunning = state.currentTurn !== void 0 && state.lateReply === void 0;
@@ -30944,7 +30983,7 @@ var createTranscriptBuilder = (context) => {
       return;
     if (state.lateReply && state.currentTurn === state.lateReply.turn.run.id) {
       state.lateReply = void 0;
-      main10().endTurnSeen = false;
+      main11().endTurnSeen = false;
       return;
     }
     if (state.currentTurn !== void 0) {
@@ -30957,7 +30996,7 @@ var createTranscriptBuilder = (context) => {
     state.turns[turn.run.id] ??= turn;
     state.turns[turn.run.id].stopped = false;
     state.currentTurn = turn.run.id;
-    main10().endTurnSeen = false;
+    main11().endTurnSeen = false;
   }
   function closeLateReply() {
     const late = state.lateReply;
@@ -31002,9 +31041,9 @@ var createTranscriptBuilder = (context) => {
       readAssistant(MAIN_THREAD, line, time);
     } else if (line.type === "user")
       readUserLine(MAIN_THREAD, line, time);
-    main10().lastTime = later(main10().lastTime, time);
+    main11().lastTime = later(main11().lastTime, time);
     const textlessReply = line.type === "assistant" && blocksOf(line, "text").length === 0;
-    if (main10().endTurnSeen && !textlessReply)
+    if (main11().endTurnSeen && !textlessReply)
       closeLateReply();
     closeLostLaunches(time);
   }
@@ -31117,7 +31156,7 @@ var createTranscriptBuilder = (context) => {
           return;
         if (state.stopContinues) {
           state.stopContinues = void 0;
-          main10().endTurnSeen = false;
+          main11().endTurnSeen = false;
           return;
         }
         state.pendingStart = void 0;
@@ -31125,7 +31164,7 @@ var createTranscriptBuilder = (context) => {
         turn.gitMetadata = originScopedMetadata(state.baseMetadata, turn.toolOrigins, state.cwd);
         state.stoppedTurn = turn;
         const text = details.lastAssistantMessage;
-        if (main10().endTurnSeen)
+        if (main11().endTurnSeen)
           stopTurn(state.currentTurn, { text });
         else
           state.lateReply = { turn, text };
@@ -31278,6 +31317,7 @@ var sendPromptNote = async (input, output, currentTurnMode) => {
 };
 var NOTE_HANDLERS = {
   ...Object.fromEntries(HOOK_EVENT_NAMES.map((event) => [event, noteHandler(event)])),
+  SessionStart: main7,
   UserPromptSubmit: () => answerPrompt(sendPromptNote),
   Stop: () => sleep3(STOP_FLUSH_WAIT_MS).then(noteHandler("Stop"))
 };
@@ -31296,7 +31336,7 @@ async function runTracerWorker(cwd) {
 }
 
 // dist/src/hooks/post-tool-use.js
-async function main7() {
+async function main8() {
   const input = await readStdin();
   if (!isPayloadForHook(input, "PostToolUse"))
     return;
@@ -31451,7 +31491,7 @@ async function main7() {
 }
 
 // dist/src/hooks/pre-compact.js
-async function main8() {
+async function main9() {
   const input = await readStdin();
   if (!isPayloadForHook(input, "PreCompact"))
     return;
@@ -31474,7 +31514,7 @@ async function main8() {
 }
 
 // dist/src/hooks/pre-tool-use.js
-async function main9() {
+async function main10() {
   const input = await readStdin();
   if (!isPayloadForHook(input, "PreToolUse"))
     return;
@@ -31504,13 +31544,14 @@ async function main9() {
 
 // dist/src/hooks/registry.js
 var HOOK_HANDLERS = {
+  SessionStart: main7,
   UserPromptSubmit: main4,
-  PreToolUse: main9,
-  PostToolUse: main7,
+  PreToolUse: main10,
+  PostToolUse: main8,
   Stop: main,
   StopFailure: main2,
   SubagentStop: main5,
-  PreCompact: main8,
+  PreCompact: main9,
   PostCompact: main6,
   SessionEnd: main3
 };

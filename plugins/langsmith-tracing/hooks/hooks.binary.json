@@ -1,6 +1,17 @@
 {
   "description": "LangSmith tracing hooks, run by the standalone binary instead of Node. Traces Claude Code sessions, tool calls, and subagents to LangSmith",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${HOME}/.langsmith/langsmith-claude-code-tracing\" SessionStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

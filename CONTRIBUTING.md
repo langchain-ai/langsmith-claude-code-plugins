@@ -16,7 +16,7 @@ pnpm build
 ## How it works
 
 The plugin is a set of Claude Code lifecycle hooks that read the session's JSONL transcript and emit
-[LangSmith](https://smith.langchain.com) runs. All nine events are wired in
+[LangSmith](https://smith.langchain.com) runs. All ten events are wired in
 `plugins/langsmith-tracing/hooks/hooks.json` to the same bundled entry point and `dispatch.js` runs
 whichever handler its argument names.
 

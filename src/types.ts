@@ -640,6 +640,16 @@ export interface PostToolUseHookInput {
   agent_type?: string;
 }
 
+export interface SessionStartHookInput {
+  cwd: string;
+  hook_event_name: "SessionStart";
+}
+
+export interface SessionStartNotice {
+  kind: string;
+  message: string;
+}
+
 export interface SessionEndHookInput {
   session_id: string;
   transcript_path: string;

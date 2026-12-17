@@ -125,7 +125,7 @@ describe.skipIf(!built)("the standalone binary, bin/langsmith-claude-code-tracin
     expect(result.stderr).not.toContain("unknown option");
   });
 
-  it.each([[], ["NotAnEvent"], ["SessionStart"], ["userpromptsubmit"]])(
+  it.each([[], ["NotAnEvent"], ["userpromptsubmit"]])(
     "logs a diagnostic and runs no handler for argv %j",
     (...args) => {
       const result = dispatch(args);

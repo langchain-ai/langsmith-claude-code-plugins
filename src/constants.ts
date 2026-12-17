@@ -88,6 +88,7 @@ const HOOK_PLACEMENTS: ReadonlyMap<string, HookPlacement> = new Map([
 /** `hooks/hooks.json` is tested against this list. */
 const BINARY_COLD_START_TIMEOUT_MS = 60_000;
 const HOOK_EVENT_NAMES = [
+  "SessionStart",
   "UserPromptSubmit",
   "PreToolUse",
   "PostToolUse",
