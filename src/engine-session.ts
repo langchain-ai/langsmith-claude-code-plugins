@@ -25,6 +25,7 @@ export function openSession(
     integration: LS_INTEGRATION,
     sessionId,
     writer,
+    tracingEnabled: () => loadConfig({ cwd }).enabled,
     currentWriter: () => writerOptions(loadConfig({ cwd })),
     scheduleWake: (id) => launchDetachedWorker([ENGINE_WORKER_ARG, cwd, id], { storageRoot }),
     reconstruct,

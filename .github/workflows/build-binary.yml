@@ -22,7 +22,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: langchain-ai/langsmith-plugins-base/.github/workflows/build-binary.yml@c046995d02f03db429effa7e6c18407984a2073b # v0.7.4
+    uses: langchain-ai/langsmith-plugins-base/.github/workflows/build-binary.yml@9175aebccd40cb19d7e63b05dfb916b75159e7ee # v0.7.6
     with:
       bun-version: 1.4.4
       binary-directory: plugins/langsmith-tracing/binary
@@ -37,7 +37,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: langchain-ai/langsmith-plugins-base/.github/workflows/build-binary.yml@c046995d02f03db429effa7e6c18407984a2073b # v0.7.4
+    uses: langchain-ai/langsmith-plugins-base/.github/workflows/build-binary.yml@9175aebccd40cb19d7e63b05dfb916b75159e7ee # v0.7.6
     with:
       config: langsmith-claude.binary.config.json
       bun-version: 1.4.4
