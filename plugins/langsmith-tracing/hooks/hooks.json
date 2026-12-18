@@ -1,6 +1,17 @@
 {
   "description": "LangSmith tracing hooks — traces Claude Code sessions, tool calls, and subagents to LangSmith",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"${CLAUDE_PLUGIN_ROOT}/hooks/langsmith-tracing\" SessionStart\nnode \"${CLAUDE_PLUGIN_ROOT}/bundle/dispatch.js\" SessionStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

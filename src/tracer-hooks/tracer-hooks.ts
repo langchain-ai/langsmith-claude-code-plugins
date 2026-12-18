@@ -11,6 +11,7 @@ import {
 } from "../constants.js";
 import { pinnedRepositoryKeys } from "../config.js";
 import { tracerWriter } from "../engine-writer.js";
+import { main as sessionStart } from "../hooks/session-start.js";
 import { answerPrompt, promptTracingConfig } from "../hooks/user-prompt-submit.js";
 import { PLUGIN_VERSION } from "../integration-version.js";
 import { warn } from "../logger.js";
@@ -86,6 +87,7 @@ const sendPromptNote: TurnStarter = async (input, output, currentTurnMode) => {
 
 export const NOTE_HANDLERS = {
   ...Object.fromEntries(HOOK_EVENT_NAMES.map((event) => [event, noteHandler(event)])),
+  SessionStart: sessionStart,
   UserPromptSubmit: () => answerPrompt(sendPromptNote),
   Stop: () => sleep(STOP_FLUSH_WAIT_MS).then(noteHandler("Stop")),
 } as Record<HookEventName, () => Promise<void>>;

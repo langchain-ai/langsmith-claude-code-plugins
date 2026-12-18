@@ -88,6 +88,7 @@ const HOOK_PLACEMENTS: ReadonlyMap<string, HookPlacement> = new Map([
 /** `hooks/hooks.json` is tested against this list. */
 const BINARY_COLD_START_TIMEOUT_MS = 60_000;
 const HOOK_EVENT_NAMES = [
+  "SessionStart",
   "UserPromptSubmit",
   "PreToolUse",
   "PostToolUse",
@@ -129,6 +130,9 @@ const NOTICE_KINDS = {
   credential: "credential-problem",
 } as const;
 const NOTICE_COOLDOWN_OFF = "off";
+const SESSION_START_NOTICE_COOLDOWN = 0;
+const SESSION_START_CLAUDE_CONTEXT =
+  "LangSmith tracing has a sign-in or credential problem, so this session may not be traced. The user has been shown a warning explaining how to fix it.";
 const MUTE_LOCKED_REPLY =
   "An admin has enabled muting for all sessions, so this thread cannot be unmuted.";
 const TRACING_COMMAND_PREFIX = "/langsmith-tracing:";
@@ -263,6 +267,8 @@ export {
   BOOLEAN_SETTINGS,
   NOTICE_KINDS,
   NOTICE_COOLDOWN_OFF,
+  SESSION_START_NOTICE_COOLDOWN,
+  SESSION_START_CLAUDE_CONTEXT,
   MUTE_LOCKED_REPLY,
   TRACING_COMMAND_ENTRIES,
   TRACING_COMMANDS,
